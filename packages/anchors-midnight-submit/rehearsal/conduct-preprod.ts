@@ -39,7 +39,7 @@ import {
   type ReplayCheckpoint, type StepOpening, type StepWorld,
 } from "@fluxpointstudios/orynq-sdk-midnight-prover/conduct-replay";
 import { followingCheckpoint, guardedPayments, rehearsalCheckpoint, syntheticWorld } from "./conduct-step.js";
-import { bindIntent, PREPROD_GENESIS, readIntent, recordOnce, REHEARSAL_PLANS, runLock, type ApprovedIntent } from "./lock.js";
+import { bindIntent, FILES, recordRun, recoveryNames, PREPROD_GENESIS, readIntent, recordOnce, REHEARSAL_PLANS, runLock, type ApprovedIntent } from "./lock.js";
 
 const NETWORK = "preprod" as const;
 const LEDGER9_RUNTIME = 2001100;
@@ -56,8 +56,6 @@ const PATHS = {
   state: join(home, ".local/state/orynq-midnight/poac-preprod"),
   keyed: join(prover, "conduct-keyed/replay"),
 };
-// Each transaction's recovery files in `--out` are named after it, in the order of the approved plan's transactions.
-const FILES = ["deploy", "step", "deploy-h1", "step-h1-pa", "step-h1-pd4"] as const;
 // What each height's replay holds on the node once its steps land: the next guard sequence and the window's spend.
 const COMPLETED = [{ nextSequence: 1n, spent: 4n }, { nextSequence: 3n, spent: 9n }] as const;
 
@@ -171,6 +169,7 @@ async function runLocked(approved: ApprovedIntent, out: string) {
   const verifierKeysDigest = conductVerifierKeysDigest(build.verifierKeys);
   log("replay-build", { verifierKeys, verifierKeysDigest });
   if (JSON.stringify(Object.entries(verifierKeys).sort()) !== JSON.stringify(Object.entries(intent.verifierKeys).sort())) throw new Error("the keyed replay build's verifier keys are not the approved ones");
+  recordRun(out, approved);
   const { guardRunId, openings, record } = await mandateAndSteps(out);
   log("mandate-and-guarded-actions", record);
   // One approved intent covers one mandate's transactions: a second output directory, and so a second mandate, under
@@ -350,7 +349,7 @@ async function recover(out: string, policyFile: string) {
   log("chain", await assertPreprod(source));
   const journal = openJournal(join(PATHS.state, "conduct-journal.sqlite"));
   try {
-    const names = FILES.slice(0, REHEARSAL_PLANS[existsSync(join(out, `${FILES[2]}-intent.json`)) ? 1 : 0].length);
+    const names = recoveryNames(out);
     for (const name of names) {
       const { key, transactionFile } = JSON.parse(readPrivateFile(join(out, `${name}-intent.json`))) as { key: AnchorKey; transactionFile: string };
       const expectedBytes = new Uint8Array(Buffer.from(readPrivateFile(transactionFile), "hex"));

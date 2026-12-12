@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import * as source from "../lock.js";
-import { racedTakeover, releaseSparesOthers, removeScratch, scratch, spellingsAgree, type LockModule } from "./lock-scenarios.js";
+import { intentFile, racedTakeover, releaseSparesOthers, removeScratch, scratch, spellingsAgree, type LockModule } from "./lock-scenarios.js";
 
 afterAll(removeScratch);
 
@@ -11,8 +11,8 @@ afterAll(removeScratch);
 // absolute, and killed by a scenario the source passes.
 const SOURCE = resolve(import.meta.dirname, "../lock.ts");
 const MUTANTS: Readonly<Record<string, readonly [string, string]>> = {
-  // A stale lock taken over without checking that what was moved aside is still that lock.
-  takeover_without_recheck: ["if (moved.dev === stale.dev && moved.ino === stale.ino && readFileSync(aside, \"utf8\") === stale.text) {", "if (moved) {"],
+  takeover_without_recheck: ["current.dev !== stale.dev || current.ino !== stale.ino || current.text !== stale.text", "false"],
+  truncated_plan: ["FILES.slice(0, intent.transactions.length)", "FILES.slice(0, 2)"],
   // A release that removes whatever lock is there.
   release_any_pid: ["if (held?.dev === dev && held.ino === ino && readFileSync(file, \"utf8\") === `${process.pid}\\n`) {", "if (held) {"],
   // The intent identified by its file's text, not its values.
@@ -33,10 +33,21 @@ async function mutant(id: string): Promise<LockModule> {
 }
 
 describe("the rehearsal lock's mutants are killed, with the source as the control", () => {
+  function count(lock: LockModule) {
+    const dir = scratch("plan");
+    lock.recordRun(dir, lock.readIntent(intentFile(dir, { transactions: lock.REHEARSAL_PLANS[1] })));
+    return lock.recoveryNames(dir).length;
+  }
+
   it("control: the source leaves one holder of a raced stale lock, releases only its own lock, and identifies an intent by its values", () => {
+    expect(count(source)).toBe(5);
     expect(racedTakeover(source).holders).toBe(1);
     expect(releaseSparesOthers(source)).toBe(true);
     expect(spellingsAgree(source)).toBe(true);
+  });
+
+  it("truncated_plan", async () => {
+    expect(count(await mutant("truncated_plan"))).toBe(2);
   });
 
   it("takeover_without_recheck: two takers of the same stale lock both hold it", async () => {

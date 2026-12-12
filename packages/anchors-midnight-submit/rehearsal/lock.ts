@@ -1,7 +1,8 @@
 // The PoAC rehearsal's approval and exclusion: the approved intent it reads and the identity it records that intent
 // under, the one-run lock of its state directory, and the record that binds one approved intent to one mandate.
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { closeSync, constants, fstatSync, fsyncSync, linkSync, openSync, readFileSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { basename, dirname, join } from "node:path";
 import { readPrivateFile, writePrivateFile } from "@fluxpointstudios/orynq-sdk-anchors-midnight";
 import { readJsonFile } from "../src/json-file.js";
@@ -151,31 +152,23 @@ function alive(pid: number, file: string): boolean {
   }
 }
 
-// Moves the stale lock aside under a name of its own, then checks that what it moved is still that lock. Another run
-// that took the lock over in between gets its lock back, and this run stops.
+// Only reapers can remove a stale lock. Serialize their compare-and-unlink on a stable
+// inode. A normal acquisition uses an exclusive link and a live owner cannot be reaped.
+// Never unlink the SQLite file, even when the last reaper exits.
 function reap(dir: string, file: string, stale: Holder): void {
-  const aside = join(dir, `.${LOCK}.stale.${randomBytes(8).toString("hex")}`);
+  const gate = new DatabaseSync(join(dir, "reap.sqlite"));
   try {
-    renameSync(file, aside);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
-  }
-  const moved = statSync(aside);
-  if (moved.dev === stale.dev && moved.ino === stale.ino && readFileSync(aside, "utf8") === stale.text) {
-    rmSync(aside);
+    gate.exec("BEGIN IMMEDIATE");
+    const current = holderOf(file);
+    if (!current) return;
+    if (current.dev !== stale.dev || current.ino !== stale.ino || current.text !== stale.text) {
+      throw new Error(`another rehearsal run took over the stale lock ${file} at the same time`);
+    }
+    unlinkSync(file);
     syncDirectory(dir);
-    return;
+  } finally {
+    gate.close();
   }
-  try {
-    linkSync(aside, file);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    throw new Error(`two other rehearsal runs took ${file} at the same time; stop every run (one lock is at ${aside})`);
-  }
-  rmSync(aside);
-  syncDirectory(dir);
-  throw new Error(`another rehearsal run took over the stale lock ${file} at the same time`);
 }
 
 // The release of the lock this process linked at `file`: it removes the lock only while the lock is still that file
@@ -230,4 +223,19 @@ export function recordOnce(file: string, text: string): boolean {
 /** Records, once, that the approved intent whose binding file is `file` covers `binding`; another binding is refused. */
 export function bindIntent(file: string, binding: string): void {
   if (!recordOnce(file, binding)) throw new Error(`the approved intent already covers another mandate (${file}); a new rehearsal needs a new approved intent`);
+}
+
+export const FILES = ["deploy", "step", "deploy-h1", "step-h1-pa", "step-h1-pd4"] as const;
+
+/** Bind the output directory to the normalized plan before any send. */
+export function recordRun(dir: string, approved: ApprovedIntent): void {
+  if (!recordOnce(join(dir, "approved.json"), JSON.stringify(approved.intent))) {
+    throw new Error("this output directory belongs to another intent");
+  }
+}
+
+/** Historical reads stay available after expiry. Missing plans and partial plans fail closed. */
+export function recoveryNames(dir: string): readonly string[] {
+  const { intent } = readIntent(join(dir, "approved.json"), -Infinity);
+  return FILES.slice(0, intent.transactions.length);
 }

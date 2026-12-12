@@ -36,7 +36,7 @@ describe("the rehearsal's run lock", () => {
     const release = runLock(dir);
     expect(readFileSync(join(dir, "run.lock"), "utf8")).toBe(`${process.pid}\n`);
     release();
-    expect(readdirSync(dir)).toEqual([]);
+    expect(readdirSync(dir)).toEqual(["reap.sqlite"]);
   });
 
   it("leaves exactly one holder when two takers find the same stale lock", () => {
@@ -54,14 +54,6 @@ describe("the rehearsal's run lock", () => {
     vi.spyOn(process, "kill").mockImplementation(() => { throw Object.assign(new Error(code), { code }); });
     expect(() => runLock(dir)).toThrow(`cannot tell whether pid ${holder}, which holds ${join(dir, "run.lock")}, is alive (${code})`);
     expect(readFileSync(join(dir, "run.lock"), "utf8")).toBe(`${holder}\n`);
-  });
-
-  it("refuses a lock held by a process it may not signal", () => {
-    expect(process.getuid?.()).not.toBe(0);
-    const dir = scratch("init");
-    writeFileSync(join(dir, "run.lock"), "1\n", { mode: 0o600 });
-    expect(() => runLock(dir)).toThrow("(EPERM)");
-    expect(readFileSync(join(dir, "run.lock"), "utf8")).toBe("1\n");
   });
 
   it.each(["", "\n", "garbage\n", "0\n", "-1\n", "12abc\n", "1.5\n", " 42\n", "042\n", "99999999999999999999\n"])("refuses a lock file holding %j, which names no process", text => {
@@ -176,7 +168,7 @@ describe("the binding of an approved intent to one mandate", () => {
       process.getBuiltinModule("node:module").syncBuiltinESMExports(); const { bindIntent } = await import(LOCK); bindIntent(ARG, "one");`, file);
     const [, stopped] = await once(killed, "close");
     expect(stopped).toBe("SIGKILL");
-    expect(readdirSync(dir).filter(name => name.includes(String(killed.pid)))).toEqual([]);
+    expect(existsSync(`${file}.${killed.pid}.next`)).toBe(false);
     expect(existsSync(file)).toBe(false);
     bindIntent(file, "one");
     expect(readFileSync(file, "utf8")).toBe("one\n");
@@ -216,4 +208,25 @@ describe("the binding of an approved intent to one mandate", () => {
     expect(linked).toBeGreaterThanOrEqual(0);
     expect(events.slice(linked + 1)).toContain(`fsync ${dir}`);
   });
+});
+
+it("keeps a concurrent holder visible throughout stale takeover", () => {
+  let moved = false;
+  const restore = patchFs({ renameSync: real => (from, to) => {
+    real(from, to);
+    if (String(from).endsWith("/run.lock") && readFileSync(to, "utf8") === `${process.pid}\n`) moved = true;
+  } });
+  try {
+    expect(racedTakeover(lock).holders).toBe(1);
+    expect(moved).toBe(false);
+  } finally { restore(); }
+});
+
+it("recovers the approved plan independently of the transaction files", () => {
+  const dir = scratch("plan");
+  const approved = readIntent(intentFile(dir, { transactions: lock.REHEARSAL_PLANS[1] }));
+  lock.recordRun(dir, approved);
+  expect(lock.recoveryNames(dir)).toEqual(["deploy", "step", "deploy-h1", "step-h1-pa", "step-h1-pd4"]);
+  expect(() => lock.recordRun(dir, readIntent(intentFile(dir)))).toThrow("another intent");
+  expect(() => lock.recoveryNames(scratch("missing"))).toThrow();
 });

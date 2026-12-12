@@ -101,7 +101,7 @@ export function releaseSparesOthers(lock: LockModule): boolean {
   return existsSync(file) && readFileSync(file, "utf8") === `${process.ppid}\n`;
 }
 
-type FsName = "linkSync" | "openSync" | "fsyncSync";
+type FsName = "renameSync" | "linkSync" | "openSync" | "fsyncSync";
 /** Replaces node:fs functions, for this process's ESM importers too, until the returned restore is called. */
 export function patchFs(patches: { [K in FsName]?: (real: (typeof import("node:fs"))[K]) => (typeof import("node:fs"))[K] }): () => void {
   const fs = createRequire(import.meta.url)("node:fs") as Record<FsName, unknown>;
