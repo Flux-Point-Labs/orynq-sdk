@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { CONDUCT_CHAIN_GENESIS_ROOT, CONDUCT_GENESIS_CURSOR, mandateCommitmentHex, type ConductReplayCursor } from "@fluxpointstudios/orynq-sdk-conduct";
 import { describe, expect, it } from "vitest";
 import { genesisCheckpoint, replayCursor, replayDeployState, type ReplayCheckpoint } from "../../src/conduct-replay.js";
-import { endorse, endorsersFor, PINNED_KEYS, readOf } from "./endorsing.js";
+import { endorse, endorsersFor, issuedCase as cumulative, PINNED_KEYS, readOf } from "./endorsing.js";
 import { ASSERT_CALL, generatedSource, loadUnit } from "./harness.js";
 import {
   constructedReplay, deployReplay, deployState, REPLAY_EQUIVALENT_MUTANTS, REPLAY_MUTANTS, replayBuild, tracedPayments, withFieldsOf, type RecordedPayment, type ReplayDeployment,
@@ -12,7 +12,6 @@ import {
 import { stepOpeningOf, type StepOpening } from "../../src/conduct/step-opening.js";
 import { runCase, STEP_FIXTURE, worldOf } from "./steps.js";
 
-const cumulative = STEP_FIXTURE.cases.find(c => c.name === "cumulative")!;
 // Cap 9 in windows of 4 s.
 const world = worldOf(cumulative);
 const pay = (seq: bigint, at: bigint, amount: bigint, priorSpent: bigint, extra: Partial<RecordedPayment> = {}): RecordedPayment => ({ seq, at, amount, priorSpent, ...extra });
@@ -181,7 +180,7 @@ async function construction(unit: string, count: bigint): Promise<string> {
 // The refusal an endorser holding the pinned replay build gives the honest genesis checkpoint of `unit`'s deployment, as it
 // reads that deployment; "signed" where it signs.
 async function endorsement(unit: string): Promise<string> {
-  const [o] = await fixtureOpenings("cumulative") as [StepOpening];
+  const o = stepOpeningOf((await runCase(cumulative, 0))[0]!, world);
   const deployment = await deployReplay(genesisCheckpoint(o.statement.atoms as Uint8Array, [o.statement.rollAfter as Uint8Array]), unit);
   deployment.js(o);
   const checkpoint = {

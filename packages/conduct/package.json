@@ -57,7 +57,8 @@
   "dependencies": {
     "@fluxpointstudios/orynq-sdk-core": "workspace:*",
     "@fluxpointstudios/orynq-sdk-process-trace": "workspace:*",
-    "@noble/curves": "1.9.7"
+    "@noble/curves": "1.9.7",
+    "@scure/base": "1.2.6"
   },
   "devDependencies": {
     "fast-check": "^4.9.0",

@@ -33,13 +33,14 @@ interface StepClass { readonly kind: string; readonly lengths: Record<string, nu
 export const STEP_CLASSES: Readonly<Record<string, StepClass>> = CLASSES.steps;
 
 export interface WorldSpec {
+  readonly principalDid?: string;
   readonly asset: string; readonly capAmount: string; readonly windowSeconds: string; readonly notBefore: string; readonly notAfter: string;
   readonly counterparties: readonly string[]; readonly egress: readonly string[] | null;
 }
 
 export function stepWorld(spec: WorldSpec): StepWorld {
   const mandate: MandateV1 = {
-    schemaVersion: 1n, mandateId: new Uint8Array(16).fill(0x5a), principalDid: "did:key:z6MkhaXgB", agentDid: "did:key:z6MkjchhF", didFormatVersion: 0n,
+    schemaVersion: 1n, mandateId: new Uint8Array(16).fill(0x5a), principalDid: spec.principalDid ?? "did:key:z6MkhaXgB", agentDid: "did:key:z6MkjchhF", didFormatVersion: 0n,
     spendCap: { asset: spec.asset, amount: BigInt(spec.capAmount), windowSeconds: BigInt(spec.windowSeconds) },
     counterpartyAllowlistRoot: buildAllowlistRoot(spec.counterparties),
     egressPolicy: spec.egress === null ? { mode: 0n, allowlistRoot: new Uint8Array(32) } : { mode: 1n, allowlistRoot: buildAllowlistRoot(spec.egress) },

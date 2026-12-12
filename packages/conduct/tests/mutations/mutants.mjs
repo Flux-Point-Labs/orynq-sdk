@@ -250,4 +250,7 @@ const checkpointV2 = [
   ["CV07_v2_new_trace_keeps_floor", "checkpoint.ts", "start.traceRoot === CONDUCT_GENESIS_CURSOR.traceRoot && start.nextTraceSequence === 0n", "start.traceRoot === CONDUCT_GENESIS_CURSOR.traceRoot"],
 ];
 
-export const mutants = [...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];
+export const mutants = [
+  ["issuance_did", "issuance.ts", "v1.principalDid !== did", "false"],
+  ["issuance_domain", "issuance.ts", '.update("orynq:conduct:issuance:v1|")', ""],
+  ...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];

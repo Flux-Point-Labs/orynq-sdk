@@ -425,6 +425,9 @@ importers:
       '@noble/curves':
         specifier: 1.9.7
         version: 1.9.7
+      '@scure/base':
+        specifier: 1.2.6
+        version: 1.2.6
     devDependencies:
       fast-check:
         specifier: ^4.9.0

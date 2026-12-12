@@ -148,3 +148,4 @@ export type {
   ConductTrustEpoch,
   ConductTrustSchedule,
 } from "./checkpoint.js";
+export { signMandateIssuance, verifyMandateIssuance, type MandateIssuance } from "./issuance.js";

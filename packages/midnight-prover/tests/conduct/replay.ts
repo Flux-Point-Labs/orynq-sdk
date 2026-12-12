@@ -49,7 +49,7 @@ const NO_PROOFS = { check: async () => { throw new Error("a deploy needs no proo
  * step's compiled constraints, with every generated JS assert stripped, against the current state; `js` runs it with
  * every assert live and, when it is accepted, advances the state.
  */
-export async function deployState(state: L8.ContractState | L9.ContractState, unit = "replay") {
+export async function deployState(state: L8.ContractState | L9.ContractState, unit = "replay", currentState = state) {
   const lib = ledgerOfState(state);
   const ledgerVersion: ReplayLedger = lib === LEDGERS[8] ? 8 : 9;
   const module = await loadUnit(unit);
@@ -59,7 +59,7 @@ export async function deployState(state: L8.ContractState | L9.ContractState, un
   const unproven = lib.Transaction.fromParts("undeployed", undefined, undefined, lib.Intent.new(new Date(Date.now() + 600_000)).addDeploy(deploy));
   const deployTransaction = (await unproven.prove(NO_PROOFS as never, lib.CostModel.initialCostModel())).bind().serialize();
   const ledgerOf = (current: L9.ContractState) => module.ledger(runtime.StateValue.decode(current.data.state.encode() as never));
-  let current = lib.ContractState.deserialize(state.serialize());
+  let current = lib.ContractState.deserialize(currentState.serialize());
   // Runs a circuit call in the unit's JS with every assert live at block time `time` and, when it is accepted, advances the state.
   const call = ({ circuit, witnesses, args }: ReplayCallV2, time?: bigint) => {
     const context = runtime.createCircuitContext(address, coin, runtime.StateValue.decode(current.data.state.encode() as never), undefined,

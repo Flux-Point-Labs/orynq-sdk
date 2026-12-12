@@ -1,9 +1,10 @@
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 import {
-  conductCheckpointBodyDigest, conductVerifierKeysDigest, mandateCommitmentHex,
+  conductCheckpointBodyDigest, conductVerifierKeysDigest, mandateCommitmentHex, signMandateIssuance,
   type ConductCheckpoint, type ConductCheckpointLink, type ConductCheckpointTrust, type ConductTrustSchedule, type MandateV1, type MandateV2,
 } from "@fluxpointstudios/orynq-sdk-conduct";
 import { endorseReplayCheckpoint, type ConductEndorser, type ReplayBuild, type ReplayEndorsementEvidence } from "../../src/conduct-replay.js";
+import { STEP_FIXTURE } from "./steps.js";
 import { REPLAY_FIXTURE_KEYS, type ReplayDeployment } from "./replay.js";
 
 /** The Ed25519 key with a seed of 32 bytes of `seed`, and its raw public key in hex. */
@@ -12,6 +13,12 @@ export const keyOf = (seed: number) => {
   return { privateKey, publicKey: createPublicKey(privateKey).export({ format: "der", type: "spki" }).subarray(-32).toString("hex") };
 };
 export type FixtureKey = ReturnType<typeof keyOf>;
+
+// Synthetic principal distinct from every checkpoint signer and the operator.
+const PRINCIPAL_SEED = new Uint8Array(32).fill(29);
+const principalDid = "did:key:z6Mkv8DmxN6cGJCT88GKSJfBMvsdHyN5m1iJNCyyGv6b832H";
+const cumulative = STEP_FIXTURE.cases.find(c => c.name === "cumulative")!;
+export const issuedCase = { ...cumulative, mandate: { ...cumulative.mandate, principalDid } };
 
 export const ROSTER = [1, 2, 3].map(keyOf);
 export const TRUST: ConductCheckpointTrust = { publicKeys: ROSTER.map(k => k.publicKey), threshold: 2 };
@@ -50,7 +57,7 @@ export const operatorSignature = (checkpoint: ConductCheckpoint, key: FixtureKey
 /** What an endorser reads for a checkpoint replayed by `d`; `endorse` adds `OPERATOR`'s authorization unless it is given. */
 export type ReplayRead = Omit<ReplayEndorsementEvidence, "operatorSignature"> & { readonly operatorSignature?: string };
 export const readOf = (mandate: MandateV1 | MandateV2, d: ReplayDeployment, predecessor: ConductCheckpointLink | null = null, contractState = d.contractState()): ReplayRead =>
-  ({ mandate, deployTransaction: d.deployTransaction, contractState, predecessor });
+  ({ mandate, issuance: signMandateIssuance(mandate, PRINCIPAL_SEED), deployTransaction: d.deployTransaction, contractState, predecessor });
 
 /** `endorser`'s endorsement of `checkpoint` from what it read, authorized by `OPERATOR` unless `read` says otherwise. */
 export const endorse = (build: ReplayBuild, endorser: ConductEndorser, checkpoint: ConductCheckpoint, read: ReplayRead) =>

@@ -5,12 +5,11 @@ import {
 } from "@fluxpointstudios/orynq-sdk-conduct";
 import { describe, expect, it } from "vitest";
 import { genesisCheckpoint, replayCursor } from "../../src/conduct-replay.js";
-import { endorse, endorsersFor, readOf, ROSTER, scheduleOf, TRUST } from "./endorsing.js";
+import { endorse, endorsersFor, issuedCase as cumulative, readOf, ROSTER, scheduleOf, TRUST } from "./endorsing.js";
 import { deployReplay, REPLAY_FIXTURE_KEYS, replayBuild, tracedPayments, type ReplayDeployment } from "./replay.js";
 import { stepOpeningOf, type StepOpening } from "../../src/conduct/step-opening.js";
-import { runCase, STEP_FIXTURE, worldOf } from "./steps.js";
+import { runCase, worldOf } from "./steps.js";
 
-const cumulative = STEP_FIXTURE.cases.find(c => c.name === "cumulative")!;
 // Cap 9 in windows of 4 s.
 const world = worldOf(cumulative);
 const atomsOf = (o: StepOpening) => o.statement.atoms as Uint8Array;

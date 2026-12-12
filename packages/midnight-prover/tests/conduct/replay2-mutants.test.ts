@@ -6,13 +6,13 @@ import {
   CONDUCT_CHAIN_GENESIS_ROOT, CONDUCT_REPLAY_V2, conductVerifierKeysDigest, mandateCommitmentV2Hex, type ConductCheckpointV2,
 } from "@fluxpointstudios/orynq-sdk-conduct";
 import { describe, expect, it } from "vitest";
-import { genesisCheckpointV2, genesisCursorV2, replayCursorV2 } from "../../src/conduct-replay.js";
+import { genesisCursorV2, replayCursorV2 } from "../../src/conduct-replay.js";
 import { endorse, OPERATOR, PINNED_KEYS, readOf, ROSTER, signerOf, TRUST } from "./endorsing.js";
 import { ASSERT_CALL, generatedSource, loadUnit } from "./harness.js";
 import { stepWitnessFunctions } from "../../src/conduct/step-opening.js";
 import {
-  C2, deployReplay2, EMPTY_REFUSED, fixtureV2, mandateCall, NOW, REPLAY2_CASES, REPLAY2_CONSTRUCTOR_KILLS, REPLAY2_ENDORSER_KILLS, REPLAY2_EQUIVALENT_MUTANTS,
-  REPLAY2_FIXTURE_KEYS, REPLAY2_MUTANTS, REPLAY2_UNIT, replay2Build, rollsOf, stepCalls, type Judged2,
+  C2, EMPTY_REFUSED, fixtureV2, issuedReplay2, REPLAY2_CASES, REPLAY2_CONSTRUCTOR_KILLS, REPLAY2_ENDORSER_KILLS, REPLAY2_EQUIVALENT_MUTANTS,
+  REPLAY2_FIXTURE_KEYS, REPLAY2_MUTANTS, REPLAY2_UNIT, replay2Build, type Judged2,
 } from "./replay2.js";
 import { SALT } from "./steps2.js";
 
@@ -101,10 +101,7 @@ async function emptyConstruction(unit: string): Promise<string> {
 
 // An endorser pinning the replay2 unit's build judges the honest genesis checkpoint of `unit`'s deployment.
 async function endorsement(unit: string): Promise<string> {
-  const { world, openings } = await fixtureV2("cumulative");
-  const deployment = await deployReplay2(genesisCheckpointV2(C2(world.mandate), SALT, rollsOf(openings)), unit);
-  deployment.call(mandateCall(world.mandate), NOW);
-  for (const call of stepCalls(openings)) deployment.call(call, NOW);
+  const { world, deployment } = await issuedReplay2(unit);
   const identity = mandateCommitmentV2Hex(world.mandate);
   const checkpoint: ConductCheckpointV2 = {
     generation: CONDUCT_REPLAY_V2, network: "undeployed", contractAddress: deployment.address, provider: "local", guardRunId: "replay2-mutants", mandateCommitment: identity,
