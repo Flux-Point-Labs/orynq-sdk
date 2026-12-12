@@ -1,7 +1,7 @@
 // The PoAC rehearsal's approval and exclusion: the approved intent it reads and the identity it records that intent
 // under, the one-run lock of its state directory, and the record that binds one approved intent to one mandate.
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, constants, fstatSync, fsyncSync, linkSync, openSync, readFileSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, fsyncSync, linkSync, openSync, readFileSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { basename, dirname, join } from "node:path";
 import { readPrivateFile, writePrivateFile } from "@fluxpointstudios/orynq-sdk-anchors-midnight";
@@ -278,14 +278,30 @@ export function checkSteps({ intent }: ApprovedIntent, circuits: readonly string
 }
 
 /** Both submission and recovery derive the same key from the guarded run. */
-export function journalKey(index: number, registry: string, mandate: string, roots: readonly string[]): AnchorKey {
+export function journalKey(index: number, address: string | undefined, mandate: string, roots: readonly string[]): AnchorKey {
   const deploying = index === 0 || index === 2;
+  // A deployment's random address belongs to its exact journalled bytes. Look
+  // up that deployment by the mandate and height even before an address exists.
+  // Neither a deploy nor a step targets an anchor registry. Keep their journal
+  // slots outside that namespace so only exact transactions settle them.
+  const registry = deploying ? `conduct-deploy:h${index === 0 ? 0 : 1}` : address && `conduct-step:${address}`;
   const target = roots[[0, 0, 2, 1, 2][index]!];
   if (!registry || !target || !mandate) throw new Error("missing deployment or target for planned transaction");
   return {
     network: "preprod", registry, author: "conduct-replay-v1", kind: deploying ? 16 : 17,
     commitment: deploying ? mandate : target, attribute: deploying ? target : mandate,
   };
+}
+
+/** Only a free journal slot can start a new deployment without its original files. */
+export function deploymentRecord(file: string, live: boolean): { address: string; stateHex: string } | undefined {
+  if (existsSync(file)) {
+    const { address, stateHex } = JSON.parse(readPrivateFile(file));
+    if (typeof address !== "string" || !address || typeof stateHex !== "string") throw new Error(`invalid deployment in ${file}`);
+    return { address, stateHex };
+  }
+  if (live) throw new Error(`the journal holds this deployment; restore ${file} and its transaction files before resuming`);
+  return undefined;
 }
 
 /** Sidecars are checked against the expected slot. Never follow a path supplied by a sidecar. */

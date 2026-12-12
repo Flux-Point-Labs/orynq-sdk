@@ -13,6 +13,9 @@ const SOURCE = resolve(import.meta.dirname, "../lock.ts");
 const MUTANTS: Readonly<Record<string, readonly [string, string]>> = {
   takeover_without_recheck: ["current.dev !== stale.dev || current.ino !== stale.ino || current.text !== stale.text", "false"],
   truncated_plan: ["FILES.slice(0, intent.transactions.length)", "FILES.slice(0, 2)"],
+  live_deployment: ["if (live) throw new Error", "if (false) throw new Error"],
+  deployment_slot: ["`conduct-deploy:h${index === 0 ? 0 : 1}`", "address"],
+  step_registry: ["`conduct-step:${address}`", "address"],
   run_binding: ["guarded: sha256(guarded)", "guarded: null"],
   circuit_slot: ["steps.some(", "false && steps.some("],
   receipt_slot: ["saved !== JSON.stringify({ key, transactionFile })", "false"],
@@ -53,6 +56,7 @@ describe("the rehearsal lock's mutants are killed, with the source as the contro
     writeFileSync(transactionFile, "ab", { mode: 0o600 });
     writeFileSync(join(dir, "step-intent.json"), JSON.stringify({ key, transactionFile }), { mode: 0o600 });
     return {
+      live_deployment: () => lock.deploymentRecord(join(dir, "deploy.json"), true),
       run_binding: () => lock.recoveryPlan(dir, state, "two"),
       circuit_slot: () => lock.checkSteps(approved, ["st_pa", "st_pa", "st_pa"]),
       receipt_slot: () => lock.savedBytes(dir, "step", { ...key, registry: "b" }),
@@ -64,12 +68,24 @@ describe("the rehearsal lock's mutants are killed, with the source as the contro
   it("control: the source leaves one holder of a raced stale lock, releases only its own lock, and identifies an intent by its values", () => {
     for (const check of Object.values(planChecks(source))) expect(check).toThrow();
     expect(count(source)).toBe(5);
+    expect(source.journalKey(0, "a", "m", ["aa"])).toEqual(source.journalKey(0, "b", "m", ["aa"]));
+    expect(source.journalKey(1, "a", "m", ["aa"]).registry).toBe("conduct-step:a");
     expect(racedTakeover(source).holders).toBe(1);
     expect(releaseSparesOthers(source)).toBe(true);
     expect(spellingsAgree(source)).toBe(true);
   });
 
-  it.each(["run_binding", "circuit_slot", "receipt_slot", "resumed_bytes", "distinct_receipts"] as const)("%s", async id => {
+  it("deployment_slot", async () => {
+    const lock = await mutant("deployment_slot");
+    expect(lock.journalKey(0, "a", "m", ["aa"])).not.toEqual(lock.journalKey(0, "b", "m", ["aa"]));
+  });
+
+  it("step_registry", async () => {
+    const lock = await mutant("step_registry");
+    expect(lock.journalKey(1, "a", "m", ["aa"]).registry).toBe("a");
+  });
+
+  it.each(["live_deployment", "run_binding", "circuit_slot", "receipt_slot", "resumed_bytes", "distinct_receipts"] as const)("%s", async id => {
     expect(planChecks(await mutant(id))[id]).not.toThrow();
   });
 

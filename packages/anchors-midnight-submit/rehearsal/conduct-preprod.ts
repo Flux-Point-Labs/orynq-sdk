@@ -40,7 +40,7 @@ import {
 } from "@fluxpointstudios/orynq-sdk-midnight-prover/conduct-replay";
 import { followingCheckpoint, guardedPayments, rehearsalCheckpoint, syntheticWorld } from "./conduct-step.js";
 import {
-  bindRun, checkResumed, checkSteps, FILES, journalKey, PREPROD_GENESIS, readIntent, recordOnce, recordRecovered,
+  bindRun, checkResumed, checkSteps, deploymentRecord, FILES, journalKey, PREPROD_GENESIS, readIntent, recordOnce, recordRecovered,
   recoveryNames, recoveryPlan, REHEARSAL_PLANS, runLock, savedBytes, type ApprovedIntent,
 } from "./lock.js";
 
@@ -236,21 +236,21 @@ async function runLocked(approved: ApprovedIntent, out: string) {
       const name = FILES[index]!, what = plan[index]!;
       const deployFile = join(out, `${name}.json`);
       const state = replayDeployState(9, build, checkpoint);
-      const deployKey = (address: string) => journalKey(index, address, mandateCommitment, targets);
-      const sends = (address: string) => confirmedSends(journalling, deployKey(address), "conduct deploy", "a conduct replay deploy");
+      const deployKey = journalKey(index, undefined, mandateCommitment, targets);
+      const sends = confirmedSends(journalling, deployKey, "conduct deploy", "a conduct replay deploy");
       let landed;
       let address: string;
-      if (existsSync(deployFile)) {
-        const deployment = JSON.parse(readPrivateFile(deployFile)) as { address: string; stateHex: string };
+      const held = await sends.held();
+      const deployment = deploymentRecord(deployFile, held !== null);
+      if (deployment) {
         if (deployment.stateHex !== hex(state.serialize())) throw new Error(`${deployFile} names a deploy of another state than this checkpoint's`);
         address = deployment.address;
-        const held = await sends(address).held();
         if (!held) throw new Error(`${deployFile} names a deploy the journal does not hold live; move ${name}.json, ${name}.tx and ${name}-intent.json aside to prepare a new one`);
-        checkResumed(out, name, deployKey(address), held.bytes);
+        checkResumed(out, name, deployKey, held.bytes);
         assertExact(held.bytes, { deploy: state, address });
         const prepared = resumed(held);
         await confirm(`${what} (resumed)`, prepared, { address });
-        landed = await sends(address).submit(prepared);
+        landed = await sends.submit(prepared);
       } else {
         refuseStale(index);
         const ttl = ttlNow();
@@ -262,9 +262,9 @@ async function runLocked(approved: ApprovedIntent, out: string) {
           await confirm(what, prepared, { address, checkpoint: pinned, verifierKeys });
           log("node-validity", { what, ...(await nodeChecks(source, final, prepared.bytes)) });
           writePrivateFile(deployFile, JSON.stringify({ address, stateHex: hex(state.serialize()) }));
-          recordFiles(name, deployKey(address), prepared.bytes);
+          recordFiles(name, deployKey, prepared.bytes);
         });
-        landed = await sends(address).submit(prepared);
+        landed = await sends.submit(prepared);
       }
       log("deployed", { what, address, txHash: landed.txHash, height: landed.height, blockHash: landed.blockHash });
       return address;

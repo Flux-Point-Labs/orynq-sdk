@@ -39,8 +39,9 @@ it("matches each transaction's own local file and expected journal key", () => {
   const targets = ["aa", "bb", "cc"];
   const keys = [0, 1, 2, 3, 4].map(i => lock.journalKey(i, i < 2 ? "a" : "b", "m", targets));
   expect(keys.map(k => [k.kind, k.registry, k.commitment, k.attribute])).toEqual([
-    [16, "a", "m", "aa"], [17, "a", "aa", "m"], [16, "b", "m", "cc"], [17, "b", "bb", "m"], [17, "b", "cc", "m"],
+    [16, "conduct-deploy:h0", "m", "aa"], [17, "conduct-step:a", "aa", "m"], [16, "conduct-deploy:h1", "m", "cc"], [17, "conduct-step:b", "bb", "m"], [17, "conduct-step:b", "cc", "m"],
   ]);
+  expect(keys[0]!.registry).not.toBe(keys[2]!.registry);
   const save = (key: typeof keys[number], transactionFile: string) =>
     writeFileSync(join(dir, "step-h1-pd4-intent.json"), JSON.stringify({ key, transactionFile }), { mode: 0o600 });
   const tx = join(dir, "step-h1-pd4.tx");
@@ -72,4 +73,29 @@ it("requires a distinct recovered transaction for each planned receipt", () => {
   lock.recordRecovered(hashes, "aa".repeat(32));
   lock.recordRecovered(hashes, "bb".repeat(32));
   expect(() => lock.recordRecovered(hashes, "aa".repeat(32))).toThrow("duplicate");
+});
+
+it.each([0, 2])("keeps the live deploy at plan index %i across an output restore", index => {
+  const { dir, state, approved } = approvedRun();
+  lock.bindRun(dir, state, approved, "saved run");
+  const roots = ["aa", "bb", "cc"];
+  const key = (address?: string) => lock.journalKey(index, address, "m", roots);
+  const file = join(dir, `${lock.FILES[index]}.json`);
+  const original = JSON.stringify(key("original"));
+  writeFileSync(file, JSON.stringify({ address: "original", stateHex: "ab" }), { mode: 0o600 });
+  expect(lock.deploymentRecord(file, true)).toEqual({ address: "original", stateHex: "ab" });
+  rmSync(file);
+  lock.bindRun(dir, state, approved, "saved run");
+  const live = original === JSON.stringify(key());
+  expect(live).toBe(true);
+  expect(() => lock.deploymentRecord(file, live)).toThrow("restore");
+  expect(lock.deploymentRecord(file, false)).toBeUndefined();
+});
+
+it("keeps replay steps outside the anchor registry namespace", () => {
+  const address = "a0".repeat(32);
+  for (const i of [1, 3, 4]) {
+    const key = lock.journalKey(i, address, "m", ["aa", "bb", "cc"]);
+    expect(key.registry).toBe(`conduct-step:${address}`);
+  }
 });
