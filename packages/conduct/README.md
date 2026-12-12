@@ -115,7 +115,7 @@ A v2 guard run is one process trace of its mandate's guard events alone, so ever
 Use `reconcileConductEffects({ operatorKey, observerKey, windowSeconds }, events, effects)` on an authenticated guard history and executor reports for one mandate. Supply the mandate's window size and both pinned, distinct Ed25519 keys in lowercase hex. The caller authenticates the observer. Separate keys alone cannot establish independent operation. Assurance remains `single-operator`.
 
 - For tools, `readConductToolEffect` in the tool-receipts package authenticates the signed execution report and request binding. Use unique effect IDs across the input.
-- For payments, assign `payerEffectInvoice(approval)` as the invoice ID and use `readPayerEffect(approval, status)` with a trusted verification endpoint's settled `PaymentStatus` and UTC settlement time. This adapter assumes one payment per transaction. The endpoint is responsible for verification and finality.
+- For payments, assign `payerEffectInvoice(approval)` as the invoice ID and use `readPayerEffect(status)` with a trusted verification endpoint's settled `PaymentStatus` and UTC settlement time. An unknown invoice still produces an observation, even when no approval is available. This adapter assumes one payment per transaction. The endpoint is responsible for verification and finality.
 
 A match consumes one approval with the same mandate commitment, sequence, action digest and epoch-aligned time window. Repeated receipt IDs are flagged. A settlement in a later window leaves observations in both windows. Missing or unmatched reports are observations only. The result cannot prove completeness or establish a breach.
 

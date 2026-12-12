@@ -37,8 +37,12 @@ it("requires distinct operator and observer keys without inferring independent o
 it("binds a settled payer invoice and uses the settlement window", () => {
   const status = { status: "confirmed", invoiceId: payerEffectInvoice(approved!), txHash: "ab".repeat(32),
     settledAt: new Date(Number(NOW) * 1000).toISOString() } as const;
-  expect(match(readPayerEffect(approved!, status)).observations).toHaveLength(0);
-  expect(() => readPayerEffect(approved!, { ...status, status: "submitted" })).toThrow();
-  expect(() => readPayerEffect(approved!, { ...status, invoiceId: "other" })).toThrow();
-  expect(() => readPayerEffect(denied!, status)).toThrow();
+  expect(match(readPayerEffect(status)).observations).toHaveLength(0);
+  expect(() => readPayerEffect({ ...status, status: "submitted" })).toThrow();
+  const other = readPayerEffect({ ...status, invoiceId: "other" });
+  expect(reconcileConductEffects(actors, [], [other]).observations).toEqual([
+    { kind: "effect-without-approval", window: NOW / 3600n, effect: other },
+  ]);
+  expect(match(other).observations.map(o => o.kind)).toEqual(["effect-without-approval", "approval-without-effect"]);
+  expect(() => payerEffectInvoice(denied!)).toThrow();
 });

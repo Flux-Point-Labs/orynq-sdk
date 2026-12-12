@@ -170,6 +170,7 @@ const confirmedHead = [
 // not listed: every non-canonical encoding names a small-order or mixed-order point, which the order checks refuse.
 const endorsementControls = [
   ["effect_amount_only", "effects.ts", "${reference(r)}", '${events.find(e => e.seq === r.seq)?.action.amount}'],
+  ["payer_unmatched", "effects.ts", "entry === undefined || !pending.delete(entry)", "entry !== undefined && !pending.delete(entry)"],
   ["effect_same_key", "effects.ts", "if (operatorKey === observerKey)", "if (false)"],
   ["S01_torsion_component_accepted", "checkpoint.ts", "if (point.isSmallOrder() || !point.isTorsionFree())", "if (point.isSmallOrder())"],
   ["S02_small_order_accepted", "checkpoint.ts", "if (point.isSmallOrder() || !point.isTorsionFree())", "if (!point.isTorsionFree())"],
