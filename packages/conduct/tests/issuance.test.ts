@@ -35,3 +35,12 @@ it("requires the named Ed25519 key and multicodec", () => {
   }
   expect(verifyMandateIssuance({ ...mandate, principalDid: did(new Uint8Array(32)) }, { publicKey: "00".repeat(32), signature: "00".repeat(64) })).toBe(false);
 });
+
+it("reads both v2 roots even when they are not enumerable", () => {
+  const hidden = Object.defineProperties({ ...mandate }, {
+    counterpartyAllowlistRootV2: { value: v2.counterpartyAllowlistRootV2 },
+    egressAllowlistRootV2: { value: v2.egressAllowlistRootV2 },
+  });
+  expect(verifyMandateIssuance(hidden, signMandateIssuance(mandate, seed))).toBe(false);
+  expect(verifyMandateIssuance(hidden, signMandateIssuance(v2, seed))).toBe(true);
+});

@@ -15,13 +15,13 @@ export interface MandateIssuance {
 }
 
 function issuanceDigest(source: MandateV1 | MandateV2, key: Uint8Array): Uint8Array {
-  const copy = { ...source };
+  const { counterpartyAllowlistRootV2, egressAllowlistRootV2, ...copy } = source as MandateV2;
   const v1 = decodeMandate(encodeMandate(copy));
   // Multibase base58btc, unsigned varint ed25519-pub (0xed), raw public key.
   const did = "did:key:z" + base58.encode(Uint8Array.of(0xed, 0x01, ...key));
   if (v1.principalDid !== did) throw new TypeError("Expected the principal's Ed25519 key");
-  const commitment = "counterpartyAllowlistRootV2" in copy || "egressAllowlistRootV2" in copy
-    ? mandateCommitmentV2({ ...copy, ...v1 } as MandateV2)
+  const commitment = counterpartyAllowlistRootV2 !== undefined || egressAllowlistRootV2 !== undefined
+    ? mandateCommitmentV2({ ...v1, counterpartyAllowlistRootV2, egressAllowlistRootV2 })
     : mandateCommitment(v1);
   return createHash("sha256").update("orynq:conduct:issuance:v1|").update(commitment).digest();
 }

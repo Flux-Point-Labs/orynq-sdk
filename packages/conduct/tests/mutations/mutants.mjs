@@ -251,6 +251,7 @@ const checkpointV2 = [
 ];
 
 export const mutants = [
+  ["issuance_hidden", "issuance.ts", "...copy } = source as MandateV2", "...copy } = { ...source } as MandateV2"],
   ["issuance_did", "issuance.ts", "v1.principalDid !== did", "false"],
   ["issuance_domain", "issuance.ts", '.update("orynq:conduct:issuance:v1|")', ""],
   ...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];
