@@ -115,6 +115,8 @@ const accounting = [
   ["H12_head_shape_unchecked", "log.ts", "  if (typeof count !== \"bigint\" || count < 0n || count > 1n << 64n || typeof hash !== \"string\" || !/^[0-9a-f]{64}$/.test(hash)) {", "  if (false) {"],
   ["H13_head_chain_unlinked", "log.ts", "    .update(Buffer.from(current.hash, \"hex\"))\n", ""],
   ["H14_head_domain_dropped", "log.ts", "    .update(GUARD_LOG_DOMAIN)\n", ""],
+  ["sqlite_count_only", "sqlite.ts", "!sameGuardLogHead(current, expected)", "current.count !== expected.count"],
+  ["sqlite_autocommit", "sqlite.ts", 'return this.transaction("BEGIN IMMEDIATE", () => {', "return (work => work())(() => {"],
   ["H15_future_action_time_allowed", "guard.ts", "    if (action.timestamp > enforcedAt) throw new Error(\"action timestamp must not be later than the guard clock\");\n", ""],
   ["H16_evaluate_notBefore_removed", "guard.ts", "    if (action.timestamp < validityWindow.notBefore) return deny(\"MANDATE_NOT_YET_VALID\");\n", ""],
   ["H17_denial_reason_type_unchecked", "events.ts", "typeof reason !== \"string\" || ", ""],
