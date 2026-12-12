@@ -84,6 +84,7 @@
         "packages/conduct/src/log.ts",
         "packages/conduct/src/events.ts",
         "packages/conduct/src/verdict.ts",
+        "packages/conduct/src/effects.ts",
         "packages/conduct/src/index.ts",
         "packages/conduct/tests",
         "packages/conduct/README.md"
@@ -336,7 +337,7 @@
     {
       "id": "tool-receipts",
       "name": "Tool-call receipts",
-      "desc": "Verifiable tool-call receipts with RFC 9421, webhook-signature and JWS verifiers for the process-trace SDK.",
+      "desc": "Call-bound JWS execution reports and trusted payer receipts support per-window single-operator observations in conduct. Verifiable tool-call receipts with RFC 9421, webhook-signature and JWS verifiers for the process-trace SDK.",
       "kind": "toolkit",
       "paths": [
         "packages/tool-receipts"

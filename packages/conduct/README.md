@@ -110,6 +110,15 @@ Each type string has one encoding: an event of a v2 type with a v1 action digest
 
 A v2 guard run is one process trace of its mandate's guard events alone, so every event opens from the rolling root the previous one left. Before it appends a v2 event, `processTraceSink` requires the trace to be empty, or to end with the v2 guard event that a `processTraceSink` recorded for the same mandate at the previous guard sequence; otherwise it rejects and the trace is unchanged. An event appended to the trace by anything else ends the run: every later v2 event is refused, a retry included. If another append lands between the check and the append, the event is refused and the trace takes no further v2 event. The trace event hash is process-trace's own (`poi-trace:event:v1|`), unchanged.
 
+### Effect observations
+
+Use `reconcileConductEffects({ operatorKey, observerKey, windowSeconds }, events, effects)` on an authenticated guard history and executor reports for one mandate. Supply the mandate's window size and both pinned, distinct Ed25519 keys in lowercase hex. The caller authenticates the observer. Separate keys alone cannot establish independent operation. Assurance remains `single-operator`.
+
+- For tools, `readConductToolEffect` in the tool-receipts package authenticates the signed execution report and request binding. Use unique effect IDs across the input.
+- For payments, assign `payerEffectInvoice(approval)` as the invoice ID and use `readPayerEffect(approval, status)` with a trusted verification endpoint's settled `PaymentStatus` and UTC settlement time. This adapter assumes one payment per transaction. The endpoint is responsible for verification and finality.
+
+A match consumes one approval with the same mandate commitment, sequence, action digest and epoch-aligned time window. Repeated receipt IDs are flagged. A settlement in a later window leaves observations in both windows. Missing or unmatched reports are observations only. The result cannot prove completeness or establish a breach.
+
 ## Scope
 
 The guard does not enforce `agentDid`, `approvedMeasurementSetRoot` or `disclosurePolicy`. It does not authenticate the agent or principal, verify hardware measurements, execute disclosure thresholds, observe bypassed traffic or establish trace completeness. It serializes concurrent guards only through a log that implements the sink contract. Route all outbound effects through guards with a trusted clock and complete durable evidence.

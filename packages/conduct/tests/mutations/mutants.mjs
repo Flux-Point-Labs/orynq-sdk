@@ -169,6 +169,8 @@ const confirmedHead = [
 // network its trust epoch pins. Relaxing noble's strict decoding (zip215: true, or fromHex(bytes, true)) is equivalent and
 // not listed: every non-canonical encoding names a small-order or mixed-order point, which the order checks refuse.
 const endorsementControls = [
+  ["effect_amount_only", "effects.ts", "${reference(r)}", '${events.find(e => e.seq === r.seq)?.action.amount}'],
+  ["effect_same_key", "effects.ts", "if (operatorKey === observerKey)", "if (false)"],
   ["S01_torsion_component_accepted", "checkpoint.ts", "if (point.isSmallOrder() || !point.isTorsionFree())", "if (point.isSmallOrder())"],
   ["S02_small_order_accepted", "checkpoint.ts", "if (point.isSmallOrder() || !point.isTorsionFree())", "if (!point.isTorsionFree())"],
   ["S03_signature_R_unchecked", "checkpoint.ts", "    requirePrimeOrderPoint(bytes.subarray(0, 32));\n", ""],
