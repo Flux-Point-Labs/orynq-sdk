@@ -163,3 +163,9 @@ Liveness rests on two disciplines, neither of which can make a second chain veri
 Two bodies at one position reach a quorum under one policy only if at least `2 * threshold - roster size` endorsers sign both. A roster tolerates fewer equivocating endorsers than that number, not fewer than the threshold: a 2-of-3 roster tolerates none, 3-of-4 one and 5-of-7 two. Size the roster for the equivocation it must survive.
 
 The verification covers the endorsed chain and quorum. Application wiring must establish that the expected state is what finalized on the named network, authenticate the issued mandate and measurement, and obtain separate evidence for payment or egress effects.
+
+### Measurement provenance
+
+Before signing, set the checkpoint's `provider` to `dev`, `tdx`, `sev-snp`, `sgx`, `nitro` or `gpu-cc` and its `measurementDigest` to `measurementDigest(provider, bytes)`. The lowercase SHA-256 hex digest covers the UTF-8 domain `orynq:conduct:measurement:v1|`, the ASCII provider, one unsigned length byte and all 1–64 measurement bytes. Both fields are signed by the operator and covered by the quorum.
+
+`verifyConductMeasurement(checkpoint, bytes, pinnedOperatorPublicKey, operatorSignature)` checks that binding independently of quorum verification. It returns `invalid` for a mismatch, `dev` for the development provider and `unverified` for hardware providers. Hardware verification requires a registered attestor that authenticates the measurement and key. None currently does. Existing checkpoint digests and chain verification remain unchanged.

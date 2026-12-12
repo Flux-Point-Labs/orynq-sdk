@@ -242,6 +242,9 @@ const atomsV2 = [
 
 // Checkpoint v2: its own domains, its own generation in the chain, and a new trace only with the log and the state carried.
 const checkpointV2 = [
+  ["measurement_length", "measurement.ts", ".update(Uint8Array.of(bytes.length))", ""],
+  ["measurement_width", "measurement.ts", ".update(bytes)", ".update(bytes.subarray(0, 32))"],
+  ["measurement_dev", "measurement.ts", '? "dev" :', '? "hardware-verified" :'],
   ["CV01_v2_restart_drops_state", "checkpoint.ts", " && start.nextGuardSequence === end.nextGuardSequence && start.state === end.state", " && start.nextGuardSequence === end.nextGuardSequence"],
   ["CV02_v2_restart_drops_sequence", "checkpoint.ts", " && start.nextGuardSequence === end.nextGuardSequence && start.state === end.state", " && start.state === end.state"],
   ["CV03_v2_digest_under_v1_domain", "checkpoint.ts", "digest: \"orynq:conduct:checkpoint:v2\" }", "digest: DOMAIN }"],
