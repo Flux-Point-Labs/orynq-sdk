@@ -1,8 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { Chunk, Effect, Scope, Stream } from "effect";
 import * as L8 from "@midnightntwrk/ledger-v8";
@@ -101,6 +102,51 @@ describe("the wallet's DUST sync by projections", () => {
 
   const dustConfiguration = (facade: { dust: object }) =>
     (facade.dust.constructor as unknown as { configuration: { chainVersionProbe: () => Promise<bigint> } }).configuration;
+
+  it("refuses a saved ledger 8 DUST wallet in projections mode, including during the fork handover", async () => {
+    const mnemonicFile = join(dir, "events.mnemonic");
+    createWalletMnemonicFile(mnemonicFile);
+    const stateFile = join(dir, "events.state.json");
+    const options = { network: "preprod" as const, mnemonicFile, endpoints, source: liveSource(), zkDir: "/nonexistent", stateFile };
+    const events = await openWallet(options);
+    try {
+      expect(await events.saveState()).toEqual({ saved: true });
+    } finally { await events.close(); }
+    const saved = JSON.parse(readFileSync(stateFile, "utf8"));
+    const dust = JSON.parse(saved.dust);
+    expect(dust.writtenBy).toEqual("v1");
+    // A saved event wallet still opens in its original mode.
+    await (await openWallet(options)).close();
+    const init = vi.spyOn(WalletFacade, "init").mockRejectedValue(new Error("reached facade init"));
+    const restore = (open = openWallet) => open({ ...options, dustSync: "projections" });
+    const handover = { ...dust, protocolVersion: "2001100" };
+    const legacy = { ...dust, writtenBy: undefined };
+    for (const snapshot of [dust, handover, legacy, { ...legacy, protocolVersion: undefined }]) {
+      const contents = JSON.stringify({ ...saved, dust: JSON.stringify(snapshot) });
+      writeFileSync(stateFile, contents);
+      await expect(restore()).rejects.toThrow("projections requires a ledger 9 DUST snapshot");
+      expect(readFileSync(stateFile, "utf8") === contents).toBe(true);
+    }
+    expect(init).not.toHaveBeenCalled();
+
+    // Each single edit must reach facade initialization on a state the control refused.
+    const source = readFileSync(new URL("../src/wallet.ts", import.meta.url), "utf8");
+    const mutations = [
+      ["ignore-writer", " || Option.getOrNull(writer) === SnapshotFormat.V1_SNAPSHOT_WRITER", handover],
+      ["ignore-version", " || protocolVersion.value < MIDNIGHT_FORKS.v9", legacy],
+    ] as const;
+    const scratch = mkdtempSync(join(import.meta.dirname, ".wallet-"));
+    try {
+      for (const [name, edit, snapshot] of mutations) {
+        expect(source.split(edit), name).toHaveLength(2);
+        const file = join(scratch, name + ".ts");
+        writeFileSync(file, source.replace(edit, "").replaceAll('from "./', 'from "../../src/'));
+        const mutant = await import(pathToFileURL(file).href) as typeof import("../src/wallet.js");
+        writeFileSync(stateFile, JSON.stringify({ ...saved, dust: JSON.stringify(snapshot) }));
+        await expect(restore(mutant.openWallet), name).rejects.toThrow("reached facade init");
+      }
+    } finally { rmSync(scratch, { recursive: true, force: true }); }
+  });
 
   it("starts at the variant of the chain's newest block, where events start at its first block's, and reads its own saved state back", async () => {
     const init = vi.spyOn(WalletFacade, "init");

@@ -153,3 +153,16 @@ controller alerts after thirty minutes even if the follower stays healthy; sourc
 holds and a frozen follower alert after five minutes. Wallet sync allows its three-hour
 deadline plus ten minutes. Catch-up with incomplete accounting cannot establish send readiness.
 Prove a real alert/recovery delivery and review the Node3 timer's active state before launch.
+
+## Conduct controller on preprod
+
+`openConductController` in `conduct-jobs.ts` implements the controller interface of `runStandingLoops`. It is an opt-in adapter. The installed service configuration, default hosts, and mainnet intent runner are unchanged. No live conduct service is enabled.
+
+Use a dedicated private state directory and journal under one standing execution lock. Pin a preprod source, authenticated chain view, standing session, and finality checkpoints. The host supplies two trusted functions.
+
+- `prove(id)` resolves an immutable approved job digest to one transaction. Return the v2 replay outcome and, for a provable step, its final balanced bytes, transaction hash, TTL and payer. Keep witnesses outside the job database. The host owns recovery of any wallet reservation made before returning.
+- `authorize(status, bytes)` must independently check the exact action, outcome, payer, fee cap, intent expiry, and preprod network against the approval for that digest. A thrown error prevents submission.
+
+Enqueue the 32-byte lowercase hex job digest once per transaction. Pass the controller to the existing standing loop and query `status(id)` after each turn. Pending jobs progress through proving, proven and submitting. The controller journals exact bytes before broadcast. Six attempts bound proving and submission with delays of 1, 2, 4, 8 and 8 seconds, subject to the loop cadence. An unresolved send remains eligible for read-only recovery after that budget or expiry. Verification requires matching journal placement, finality and execution. A terminal failure, missing evidence or unavailable proof is never a conduct verdict. Close the controller after turns stop and close the journal separately.
+
+The offline tests use synthetic preprod transactions, a simulated chain and a substituted consensus verifier. Run `node runner/test/conduct-mutants.mjs` from the package for the control and fault checks. A recorded consensus fixture and an approved live integration remain outstanding. In projections mode the wallet requires a ledger 9 DUST snapshot, including at the protocol handover.
