@@ -226,7 +226,7 @@ it("recovers the approved plan independently of the transaction files", () => {
   const dir = scratch("plan");
   const approved = readIntent(intentFile(dir, { transactions: lock.REHEARSAL_PLANS[1] }));
   lock.recordRun(dir, approved);
-  expect(lock.recoveryNames(dir)).toEqual(["deploy", "step", "deploy-h1", "step-h1-pa", "step-h1-pd4"]);
+  expect(lock.recoveryNames(approved)).toEqual(["deploy", "step", "deploy-h1", "step-h1-pa", "step-h1-pd4"]);
   expect(() => lock.recordRun(dir, readIntent(intentFile(dir)))).toThrow("another intent");
-  expect(() => lock.recoveryNames(scratch("missing"))).toThrow();
+  expect(() => lock.recoveryPlan(scratch("missing"), dir, "run")).toThrow();
 });

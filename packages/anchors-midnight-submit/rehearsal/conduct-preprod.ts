@@ -39,12 +39,13 @@ import {
   type ReplayCheckpoint, type StepOpening, type StepWorld,
 } from "@fluxpointstudios/orynq-sdk-midnight-prover/conduct-replay";
 import { followingCheckpoint, guardedPayments, rehearsalCheckpoint, syntheticWorld } from "./conduct-step.js";
-import { bindIntent, FILES, recordRun, recoveryNames, PREPROD_GENESIS, readIntent, recordOnce, REHEARSAL_PLANS, runLock, type ApprovedIntent } from "./lock.js";
+import {
+  bindRun, checkResumed, checkSteps, FILES, journalKey, PREPROD_GENESIS, readIntent, recordOnce, recordRecovered,
+  recoveryNames, recoveryPlan, REHEARSAL_PLANS, runLock, savedBytes, type ApprovedIntent,
+} from "./lock.js";
 
 const NETWORK = "preprod" as const;
 const LEDGER9_RUNTIME = 2001100;
-const AUTHOR = "conduct-replay-v1";
-const DEPLOY_KIND = 16, STEP_KIND = 17;
 // The runtime's custom code for a contract call whose proof does not verify, as preprod's node gave it for the step's
 // bytes with one proof bit flipped on 2026-12-02 (exact bytes valid at the same block).
 const PROOF_REFUSAL = 115;
@@ -82,13 +83,9 @@ interface GuardedRun {
 
 // The synthetic mandate (a fresh id over the replay profile's world) and its guarded payments, kept in `dir` so a rerun
 // opens exactly the same steps.
-async function mandateAndSteps(dir: string): Promise<GuardedRun> {
+async function mandateAndSteps(dir: string): Promise<string> {
   const file = join(dir, "conduct-step.json");
-  if (existsSync(file)) {
-    const kept = decode<Partial<GuardedRun>>(readPrivateFile(file));
-    if (!Array.isArray(kept.openings) || kept.openings.length !== 3) throw new Error(`${file} was written by an earlier rehearsal; use a new --out`);
-    return kept as GuardedRun;
-  }
+  if (existsSync(file)) return readPrivateFile(file);
   const world = syntheticWorld(new Uint8Array(randomBytes(16)));
   const { mandate } = world;
   const { guardRunId, payments } = await guardedPayments(world);
@@ -102,11 +99,18 @@ async function mandateAndSteps(dir: string): Promise<GuardedRun> {
     })),
   };
   const run: GuardedRun = { world, guardRunId, openings: payments.map(payment => payment.opening), record };
-  writePrivateFile(file, encode(run));
-  return run;
+  const saved = encode(run);
+  writePrivateFile(file, saved);
+  return saved;
 }
 
-const keyOf = (kind: number, registry: string, commitment: string, attribute: string): AnchorKey => ({ network: NETWORK, registry, author: AUTHOR, kind, commitment, attribute });
+function readRun(saved: string, approved: ApprovedIntent) {
+  const run = decode<GuardedRun>(saved);
+  checkSteps(approved, run.openings.map(o => o.circuit));
+  const mandateCommitment = mandateCommitmentHex(run.world.mandate);
+  const targets = run.openings.map(o => hex(o.statement.rollAfter as Uint8Array));
+  return { ...run, mandateCommitment, targets };
+}
 
 // Refuses final bytes that carry anything but exactly one replay deploy of `state` or one call of `circuit` at `address`.
 function assertExact(bytes: Uint8Array, expected: { deploy: L9.ContractState; address: string } | { call: string; address: string }) {
@@ -169,12 +173,10 @@ async function runLocked(approved: ApprovedIntent, out: string) {
   const verifierKeysDigest = conductVerifierKeysDigest(build.verifierKeys);
   log("replay-build", { verifierKeys, verifierKeysDigest });
   if (JSON.stringify(Object.entries(verifierKeys).sort()) !== JSON.stringify(Object.entries(intent.verifierKeys).sort())) throw new Error("the keyed replay build's verifier keys are not the approved ones");
-  recordRun(out, approved);
-  const { guardRunId, openings, record } = await mandateAndSteps(out);
+  const saved = await mandateAndSteps(out);
+  const { guardRunId, openings, record, mandateCommitment, targets } = readRun(saved, approved);
+  bindRun(out, PATHS.state, approved, saved);
   log("mandate-and-guarded-actions", record);
-  // One approved intent covers one mandate's transactions: a second output directory, and so a second mandate, under
-  // the same intent is refused.
-  bindIntent(join(PATHS.state, `intent-${identity}.json`), JSON.stringify({ out, mandateId: (record.mandate as { mandateId: string }).mandateId }));
 
   const journalPath = join(PATHS.state, "conduct-journal.sqlite");
   const wallet: OperatorWallet = await openWallet({ network: NETWORK, mnemonicFile: join(home, ".secrets/orynq-midnight-preprod/wallet-a.mnemonic"), endpoints, source, zkDir: PATHS.zk, stateFile: join(PATHS.state, "walletA-projections.state.json"), journals: [journalPath], dustSync: "projections" });
@@ -191,7 +193,6 @@ async function runLocked(approved: ApprovedIntent, out: string) {
     const atoms = openings[0]!.statement.atoms as Uint8Array;
     const roots = openings.map(opening => opening.statement.rollAfter as Uint8Array);
     if (Buffer.from(openings[0]!.statement.prevRollHex as Uint8Array).toString() !== CONDUCT_GENESIS_CURSOR.traceRoot) throw new Error("the first guarded payment does not open from the process-trace genesis root");
-    const mandateCommitment = String(record.mandate && (record.mandate as { commitment: string }).commitment);
 
     // What a human confirms of the bytes before they leave, new or resumed from the journal, held against the approved
     // intent: its payer, fee cap and expiry, and Midnight preprod.
@@ -235,7 +236,7 @@ async function runLocked(approved: ApprovedIntent, out: string) {
       const name = FILES[index]!, what = plan[index]!;
       const deployFile = join(out, `${name}.json`);
       const state = replayDeployState(9, build, checkpoint);
-      const deployKey = (address: string) => keyOf(DEPLOY_KIND, address, mandateCommitment, hex(checkpoint.targets.at(-1)!));
+      const deployKey = (address: string) => journalKey(index, address, mandateCommitment, targets);
       const sends = (address: string) => confirmedSends(journalling, deployKey(address), "conduct deploy", "a conduct replay deploy");
       let landed;
       let address: string;
@@ -245,6 +246,8 @@ async function runLocked(approved: ApprovedIntent, out: string) {
         address = deployment.address;
         const held = await sends(address).held();
         if (!held) throw new Error(`${deployFile} names a deploy the journal does not hold live; move ${name}.json, ${name}.tx and ${name}-intent.json aside to prepare a new one`);
+        checkResumed(out, name, deployKey(address), held.bytes);
+        assertExact(held.bytes, { deploy: state, address });
         const prepared = resumed(held);
         await confirm(`${what} (resumed)`, prepared, { address });
         landed = await sends(address).submit(prepared);
@@ -272,10 +275,12 @@ async function runLocked(approved: ApprovedIntent, out: string) {
     const sendStep = async (index: number, address: string, opening: StepOpening) => {
       const name = FILES[index]!, what = plan[index]!;
       const target = opening.statement.rollAfter as Uint8Array;
-      const stepKey = keyOf(STEP_KIND, address, hex(target), mandateCommitment);
+      const stepKey = journalKey(index, address, mandateCommitment, targets);
       const sends = confirmedSends(journalling, stepKey, "conduct step", "this conduct step");
       const held = await sends.held();
       if (held) {
+        checkResumed(out, name, stepKey, held.bytes);
+        assertExact(held.bytes, { call: opening.circuit, address });
         const prepared = resumed(held);
         await confirm(`${what} (resumed)`, prepared, { address });
         await sends.submit(prepared);
@@ -340,7 +345,11 @@ async function runLocked(approved: ApprovedIntent, out: string) {
   }
 }
 
-async function recover(out: string, policyFile: string) {
+async function recover(given: string, policyFile: string) {
+  const out = realpathSync(given);
+  const saved = readPrivateFile(join(out, "conduct-step.json"));
+  const approved = recoveryPlan(out, PATHS.state, saved);
+  const { mandateCommitment, targets } = readRun(saved, approved);
   const documents = JSON.parse(readPrivateFile(policyFile)) as SignedKnownAuthors[];
   const policy = knownAuthors({ documents });
   const checkpoints = policy.checkpoints(NETWORK);
@@ -349,11 +358,17 @@ async function recover(out: string, policyFile: string) {
   log("chain", await assertPreprod(source));
   const journal = openJournal(join(PATHS.state, "conduct-journal.sqlite"));
   try {
-    const names = recoveryNames(out);
-    for (const name of names) {
-      const { key, transactionFile } = JSON.parse(readPrivateFile(join(out, `${name}-intent.json`))) as { key: AnchorKey; transactionFile: string };
-      const expectedBytes = new Uint8Array(Buffer.from(readPrivateFile(transactionFile), "hex"));
+    const hashes = new Set<string>();
+    for (const [index, name] of recoveryNames(approved).entries()) {
+      const deploy = index < 2 ? "deploy" : "deploy-h1";
+      const { address, stateHex } = JSON.parse(readPrivateFile(join(out, `${deploy}.json`))) as { address: string; stateHex: string };
+      const key = journalKey(index, address, mandateCommitment, targets);
+      const expectedBytes = savedBytes(out, name, key);
+      assertExact(expectedBytes, name === deploy
+        ? { address, deploy: L9.ContractState.deserialize(Buffer.from(stateHex, "hex")) }
+        : { address, call: approved.intent.transactions[index]!.split(" ").at(-1)! });
       const receipt = await recoverJournalledReceipt({ journal, chain: chainView(source, NETWORK), key, expectedBytes, verify: txHash => verifyFinalizedTransaction(txHash, { source, checkpoints }) });
+      recordRecovered(hashes, receipt.txHash);
       log("recovered", { name, policySerial: policy.serial, checkpoint: { setId: checkpoints.at(-1)!.setId, startsAfter: checkpoints.at(-1)!.startsAfter }, assurance: "consensus-verified", ...receipt });
     }
   } finally { journal.close(); }

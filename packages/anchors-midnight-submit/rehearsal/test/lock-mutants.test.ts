@@ -13,6 +13,11 @@ const SOURCE = resolve(import.meta.dirname, "../lock.ts");
 const MUTANTS: Readonly<Record<string, readonly [string, string]>> = {
   takeover_without_recheck: ["current.dev !== stale.dev || current.ino !== stale.ino || current.text !== stale.text", "false"],
   truncated_plan: ["FILES.slice(0, intent.transactions.length)", "FILES.slice(0, 2)"],
+  run_binding: ["guarded: sha256(guarded)", "guarded: null"],
+  circuit_slot: ["steps.some(", "false && steps.some("],
+  receipt_slot: ["saved !== JSON.stringify({ key, transactionFile })", "false"],
+  resumed_bytes: ["!Buffer.from(bytes).equals(savedBytes(dir, name, key))", "false"],
+  distinct_receipts: ["hashes.has(txHash)", "false"],
   // A release that removes whatever lock is there.
   release_any_pid: ["if (held?.dev === dev && held.ino === ino && readFileSync(file, \"utf8\") === `${process.pid}\\n`) {", "if (held) {"],
   // The intent identified by its file's text, not its values.
@@ -35,15 +40,37 @@ async function mutant(id: string): Promise<LockModule> {
 describe("the rehearsal lock's mutants are killed, with the source as the control", () => {
   function count(lock: LockModule) {
     const dir = scratch("plan");
-    lock.recordRun(dir, lock.readIntent(intentFile(dir, { transactions: lock.REHEARSAL_PLANS[1] })));
-    return lock.recoveryNames(dir).length;
+    const approved = lock.readIntent(intentFile(dir, { transactions: lock.REHEARSAL_PLANS[1] }));
+    return lock.recoveryNames(approved).length;
+  }
+
+  function planChecks(lock: LockModule) {
+    const dir = scratch("run"), state = scratch("state");
+    const approved = lock.readIntent(intentFile(dir, { transactions: lock.REHEARSAL_PLANS[1] }));
+    lock.bindRun(dir, state, approved, "one");
+    const key = lock.journalKey(1, "a", "m", ["ff"]);
+    const transactionFile = join(dir, "step.tx");
+    writeFileSync(transactionFile, "ab", { mode: 0o600 });
+    writeFileSync(join(dir, "step-intent.json"), JSON.stringify({ key, transactionFile }), { mode: 0o600 });
+    return {
+      run_binding: () => lock.recoveryPlan(dir, state, "two"),
+      circuit_slot: () => lock.checkSteps(approved, ["st_pa", "st_pa", "st_pa"]),
+      receipt_slot: () => lock.savedBytes(dir, "step", { ...key, registry: "b" }),
+      resumed_bytes: () => lock.checkResumed(dir, "step", key, Uint8Array.of(1)),
+      distinct_receipts: () => lock.recordRecovered(new Set(["hash"]), "hash"),
+    };
   }
 
   it("control: the source leaves one holder of a raced stale lock, releases only its own lock, and identifies an intent by its values", () => {
+    for (const check of Object.values(planChecks(source))) expect(check).toThrow();
     expect(count(source)).toBe(5);
     expect(racedTakeover(source).holders).toBe(1);
     expect(releaseSparesOthers(source)).toBe(true);
     expect(spellingsAgree(source)).toBe(true);
+  });
+
+  it.each(["run_binding", "circuit_slot", "receipt_slot", "resumed_bytes", "distinct_receipts"] as const)("%s", async id => {
+    expect(planChecks(await mutant(id))[id]).not.toThrow();
   });
 
   it("truncated_plan", async () => {

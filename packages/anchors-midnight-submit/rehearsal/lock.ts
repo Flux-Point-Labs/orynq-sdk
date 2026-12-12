@@ -5,6 +5,7 @@ import { closeSync, constants, fstatSync, fsyncSync, linkSync, openSync, readFil
 import { DatabaseSync } from "node:sqlite";
 import { basename, dirname, join } from "node:path";
 import { readPrivateFile, writePrivateFile } from "@fluxpointstudios/orynq-sdk-anchors-midnight";
+import type { AnchorKey } from "@fluxpointstudios/orynq-sdk-anchors-midnight/journal";
 import { readJsonFile } from "../src/json-file.js";
 import { formatDust, parseDust } from "../src/preflight.js";
 
@@ -227,15 +228,81 @@ export function bindIntent(file: string, binding: string): void {
 
 export const FILES = ["deploy", "step", "deploy-h1", "step-h1-pa", "step-h1-pd4"] as const;
 
-/** Bind the output directory to the normalized plan before any send. */
+// Keep the original approval on disk. A new approval may extend expiry only, and
+// has to bind to the very same guarded run in the state directory.
 export function recordRun(dir: string, approved: ApprovedIntent): void {
-  if (!recordOnce(join(dir, "approved.json"), JSON.stringify(approved.intent))) {
+  const file = join(dir, "approved.json");
+  if (recordOnce(file, JSON.stringify(approved.intent))) return;
+  const original = readIntent(file, -Infinity);
+  if (approved.expiresAt <= original.expiresAt ||
+      JSON.stringify({ ...original.intent, expiresAt: approved.intent.expiresAt }) !== JSON.stringify(approved.intent)) {
     throw new Error("this output directory belongs to another intent");
   }
 }
 
-/** Historical reads stay available after expiry. Missing plans and partial plans fail closed. */
-export function recoveryNames(dir: string): readonly string[] {
-  const { intent } = readIntent(join(dir, "approved.json"), -Infinity);
+const runFile = (dir: string, state: string) => join(state, `run-${sha256(dir)}.json`);
+const binding = (dir: string, original: ApprovedIntent, guarded: string) =>
+  JSON.stringify({ dir, identity: original.identity, guarded: sha256(guarded) });
+const approvalFile = (state: string, identity: string) => join(state, `intent-${identity}.json`);
+
+/** Each approval covers only one run. Each run keeps its original plan and openings. */
+export function bindRun(dir: string, state: string, approved: ApprovedIntent, guarded: string): void {
+  recordRun(dir, approved);
+  const original = readIntent(join(dir, "approved.json"), -Infinity);
+  const expected = binding(dir, original, guarded);
+  if (!recordOnce(runFile(dir, state), expected)) throw new Error("the saved plan or guarded run differs from its binding");
+  bindIntent(approvalFile(state, original.identity), expected);
+  if (approved.identity !== original.identity) bindIntent(approvalFile(state, approved.identity), expected);
+}
+
+/** Historical reads check both bindings without extending the approval or writing any files. */
+export function recoveryPlan(dir: string, state: string, guarded: string): ApprovedIntent {
+  const original = readIntent(join(dir, "approved.json"), -Infinity);
+  const expected = binding(dir, original, guarded);
+  if (readPrivateFile(runFile(dir, state)) !== expected || readPrivateFile(approvalFile(state, original.identity)) !== expected) {
+    throw new Error("the saved plan or guarded run differs from its binding");
+  }
+  return original;
+}
+
+export function recoveryNames({ intent }: ApprovedIntent): readonly string[] {
   return FILES.slice(0, intent.transactions.length);
+}
+
+/** Check the saved openings before the first deploy, including every planned step. */
+export function checkSteps({ intent }: ApprovedIntent, circuits: readonly string[]): void {
+  const steps = intent.transactions.filter(name => !name.endsWith(" deploy"));
+  if (circuits.length !== 3 || steps.some((step, i) => step.split(" ").at(-1) !== circuits[i])) {
+    throw new Error("the saved circuits differ from the approved steps");
+  }
+}
+
+/** Both submission and recovery derive the same key from the guarded run. */
+export function journalKey(index: number, registry: string, mandate: string, roots: readonly string[]): AnchorKey {
+  const deploying = index === 0 || index === 2;
+  const target = roots[[0, 0, 2, 1, 2][index]!];
+  if (!registry || !target || !mandate) throw new Error("missing deployment or target for planned transaction");
+  return {
+    network: "preprod", registry, author: "conduct-replay-v1", kind: deploying ? 16 : 17,
+    commitment: deploying ? mandate : target, attribute: deploying ? target : mandate,
+  };
+}
+
+/** Sidecars are checked against the expected slot. Never follow a path supplied by a sidecar. */
+export function savedBytes(dir: string, name: string, key: AnchorKey): Uint8Array {
+  const transactionFile = join(dir, `${name}.tx`);
+  const saved = readPrivateFile(join(dir, `${name}-intent.json`));
+  if (saved !== JSON.stringify({ key, transactionFile })) throw new Error(`${name} has inconsistent recovery metadata`);
+  const encoded = readPrivateFile(transactionFile);
+  if (!/^(?:[a-f0-9]{2})+$/.test(encoded)) throw new Error(`${name} has invalid transaction bytes`);
+  return new Uint8Array(Buffer.from(encoded, "hex"));
+}
+
+export function checkResumed(dir: string, name: string, key: AnchorKey, bytes: Uint8Array): void {
+  if (!Buffer.from(bytes).equals(savedBytes(dir, name, key))) throw new Error(`${name} differs from the journal`);
+}
+
+export function recordRecovered(hashes: Set<string>, txHash: string): void {
+  if (hashes.has(txHash)) throw new Error("duplicate transaction in recovery");
+  hashes.add(txHash);
 }
