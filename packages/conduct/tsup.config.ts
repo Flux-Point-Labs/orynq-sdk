@@ -7,7 +7,8 @@ export default defineConfig({
   dts: true,
   clean: true,
   sourcemap: true,
-  splitting: false,
+  // Share the guard and its error classes between the root and ./sqlite in each format.
+  splitting: true,
   target: "es2022",
   external: ["@fluxpointstudios/orynq-sdk-process-trace"],
 });

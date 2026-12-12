@@ -140,6 +140,8 @@ The compiler produces inputs; it does not prove compliance. Membership flags and
 
 ## Development and provenance
 
+After building, run `pnpm --filter @fluxpointstudios/orynq-sdk-conduct test:exports` to check the ESM and CommonJS entry points. On Node 22.13+ with `node:sqlite`, this also checks that restored guards and their errors use the classes exported by the package root. Use that runtime for the SQLite mutation tests.
+
 From the workspace root, build the workspace dependencies (`pnpm --filter "@fluxpointstudios/orynq-sdk-conduct..." build`), then run `pnpm exec vitest run packages/conduct/tests`; the restart and composition suites run hosts as child processes that load the built dependencies. Build dependencies before `pnpm --filter @fluxpointstudios/orynq-sdk-conduct typecheck`. `pnpm --filter @fluxpointstudios/orynq-sdk-conduct test:mutations` runs every catalogued mutant against every conduct test, including the child-process suites, after the unmutated suite passes in the same isolated layout; pass mutant names to run a subset. Set `TMPDIR` to choose its evidence directory. Golden mandate bytes, action digests, guard verdicts, denial rule texts, log heads and predicate tuples are reviewed compatibility artifacts; update them only for a deliberate format change.
 
 Adapted from the Apache-2.0 mandate and guard packages in Flux Point Studios' proof-of-agent-conduct. This distribution modifies their namespace, schema version, trace integration and input/state handling. The package remains [Apache-2.0](LICENSE).

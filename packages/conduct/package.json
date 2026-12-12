@@ -38,6 +38,7 @@
     "build": "tsup",
     "dev": "tsup --watch",
     "test": "vitest run tests",
+    "test:exports": "node --test tests/sqlite-exports.mjs",
     "test:watch": "vitest",
     "test:mutations": "node tests/mutations/run.mjs",
     "typecheck": "tsc --noEmit",
