@@ -13,6 +13,7 @@ const SOURCE = resolve(import.meta.dirname, "../lock.ts");
 const MUTANTS: Readonly<Record<string, readonly [string, string]>> = {
   takeover_without_recheck: ["current.dev !== stale.dev || current.ino !== stale.ino || current.text !== stale.text", "false"],
   truncated_plan: ["FILES.slice(0, intent.transactions.length)", "FILES.slice(0, 2)"],
+  legacy_binding: ["if (approved.height === 0) requireCurrentBindings(state);", ""],
   live_deployment: ["if (live) throw new Error", "if (false) throw new Error"],
   deployment_slot: ["`conduct-deploy:h${index === 0 ? 0 : 1}`", "address"],
   step_registry: ["`conduct-step:${address}`", "address"],
@@ -55,7 +56,10 @@ describe("the rehearsal lock's mutants are killed, with the source as the contro
     const transactionFile = join(dir, "step.tx");
     writeFileSync(transactionFile, "ab", { mode: 0o600 });
     writeFileSync(join(dir, "step-intent.json"), JSON.stringify({ key, transactionFile }), { mode: 0o600 });
+    const old = scratch("legacy");
+    writeFileSync(join(old, `intent-${"fa".repeat(32)}.json`), JSON.stringify({ out: "old", mandateId: "aa".repeat(16) }), { mode: 0o600 });
     return {
+      legacy_binding: () => lock.bindRun(scratch("new"), old, lock.readIntent(intentFile(old)), "run"),
       live_deployment: () => lock.deploymentRecord(join(dir, "deploy.json"), true),
       run_binding: () => lock.recoveryPlan(dir, state, "two"),
       circuit_slot: () => lock.checkSteps(approved, ["st_pa", "st_pa", "st_pa"]),
@@ -85,7 +89,7 @@ describe("the rehearsal lock's mutants are killed, with the source as the contro
     expect(lock.journalKey(1, "a", "m", ["aa"]).registry).toBe("a");
   });
 
-  it.each(["live_deployment", "run_binding", "circuit_slot", "receipt_slot", "resumed_bytes", "distinct_receipts"] as const)("%s", async id => {
+  it.each(["legacy_binding", "live_deployment", "run_binding", "circuit_slot", "receipt_slot", "resumed_bytes", "distinct_receipts"] as const)("%s", async id => {
     expect(planChecks(await mutant(id))[id]).not.toThrow();
   });
 

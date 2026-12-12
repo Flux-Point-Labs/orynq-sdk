@@ -99,3 +99,17 @@ it("keeps replay steps outside the anchor registry namespace", () => {
     expect(key.registry).toBe(`conduct-step:${address}`);
   }
 });
+
+it("requires retirement of earlier height-0 bindings before starting height 0", () => {
+  const dir = scratch("upgrade"), state = scratch("state");
+  const approval = lock.readIntent(intentFile(dir));
+  const legacy = join(state, `intent-${"f0".repeat(32)}.json`);
+  writeFileSync(legacy, JSON.stringify({ out: "previous", mandateId: "aa".repeat(16) }), { mode: 0o600 });
+  expect(() => lock.bindRun(dir, state, approval, "run")).toThrow("legacy");
+  const higher = scratch("higher");
+  lock.bindRun(higher, state, lock.readIntent(intentFile(higher, { transactions: lock.REHEARSAL_PLANS[1] })), "height 1");
+  rmSync(legacy);
+  lock.bindRun(dir, state, approval, "run");
+  lock.bindRun(dir, state, approval, "run");
+  expect(lock.recoveryPlan(dir, state, "run").height).toBe(0);
+});

@@ -1,7 +1,7 @@
 // The PoAC rehearsal's approval and exclusion: the approved intent it reads and the identity it records that intent
 // under, the one-run lock of its state directory, and the record that binds one approved intent to one mandate.
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, fsyncSync, linkSync, openSync, readFileSync, rmSync, statSync, unlinkSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, fsyncSync, linkSync, openSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { basename, dirname, join } from "node:path";
 import { readPrivateFile, writePrivateFile } from "@fluxpointstudios/orynq-sdk-anchors-midnight";
@@ -245,8 +245,23 @@ const binding = (dir: string, original: ApprovedIntent, guarded: string) =>
   JSON.stringify({ dir, identity: original.identity, guarded: sha256(guarded) });
 const approvalFile = (state: string, identity: string) => join(state, `intent-${identity}.json`);
 
+// Earlier versions accepted height 0 only. Their binding stores neither the original
+// approval nor its expiry, so it cannot be compared under the new normalization.
+function requireCurrentBindings(state: string): void {
+  for (const name of readdirSync(state)) {
+    if (!/^intent-[a-f0-9]{64}\.json$/.test(name)) continue;
+    const text = readPrivateFile(join(state, name));
+    const saved = JSON.parse(text);
+    if (typeof saved?.dir !== "string" || !SHA256.test(saved.identity) || !SHA256.test(saved.guarded) ||
+        readPrivateFile(runFile(saved.dir, state)) !== text) {
+      throw new Error(`legacy or inconsistent binding ${name}; height 0 requires retirement of earlier approvals`);
+    }
+  }
+}
+
 /** Each approval covers only one run. Each run keeps its original plan and openings. */
 export function bindRun(dir: string, state: string, approved: ApprovedIntent, guarded: string): void {
+  if (approved.height === 0) requireCurrentBindings(state);
   recordRun(dir, approved);
   const original = readIntent(join(dir, "approved.json"), -Infinity);
   const expected = binding(dir, original, guarded);
