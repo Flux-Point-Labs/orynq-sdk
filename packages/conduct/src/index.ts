@@ -1,3 +1,4 @@
+export { measurementDigest, verifyConductMeasurement, type MeasurementProvider, type MeasurementStatus } from "./measurement.js";
 export {
   VERDICT,
   VERDICT_NAME,
