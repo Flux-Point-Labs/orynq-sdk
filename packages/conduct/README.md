@@ -92,6 +92,24 @@ The log head is `{ count, hash }`. `GUARD_LOG_GENESIS` is the empty log: count `
 
 The guard trusts the history, head and clock its host supplies, and it trusts the host's log to perform the append and the compare-and-swap. The head check catches a sink that reports its real state; it cannot prove that the append or the compare-and-swap happened. A sink can compute the expected head with `nextGuardLogHead(previous, event)` without writing anything, and a sink that ignores `previous` can accept a second writer whose event is byte-identical to the first (the same action at the same clock second). The guard does not authenticate the log, the head or the storage.
 
+### Durable guard histories
+
+On Node 22.13 or later with `node:sqlite`, use one private database per mandate in a directory controlled by the operator. The package root stays storage-free.
+
+```ts
+import { SqliteGuardLog } from "@fluxpointstudios/orynq-sdk-conduct/sqlite";
+
+const log = new SqliteGuardLog("./private/guard.db");
+try {
+  const guard = log.restore({ mandate, counterpartyAllowlist, now });
+  // Use the guard while the log is open.
+} finally {
+  log.close();
+}
+```
+
+`restore` checks the complete history against its head and replays it through the guard. Each append compares both count and hash in a SQLite write transaction, then commits the event and head with [`synchronous=EXTRA`](https://sqlite.org/pragma.html#pragma_synchronous) before returning. In SQLite’s default DELETE journal mode this also syncs the directory after journal removal. Use local storage that honors sync requests. Reload after a competing writer wins. The database holds full private actions, including the original identifiers for v2. Protect backups too. Restoring an earlier copy of the entire database requires external rollback detection. A recorded approval alone does not establish execution of the effect.
+
 ## Process-trace integration
 
 `processTraceSink(run, spanId, visibility = "private")` records each guard event in a process-trace span as a `CustomEvent` and returns the `addEvent` promise. Composed after the durable log append, as in the example, `enforceAsync` authorizes only after the trace holds the event and refuses when recording fails. It reports no log head, so a guard refuses it as its only sink: process-trace runs live in memory and are not an accounting log. Trace events keep the visibility they are given; guard events default to `"private"`.
@@ -121,6 +139,8 @@ The guard does not enforce `agentDid`, `approvedMeasurementSetRoot` or `disclosu
 The compiler produces inputs; it does not prove compliance. Membership flags and prior spend remain witness inputs until a circuit binds them to authenticated state and exact committed event bytes. Circuit proofs, integrated checkpoint attestation, keeper operation, disputes and insurance settlement are separate integrations.
 
 ## Development and provenance
+
+After building, run `pnpm --filter @fluxpointstudios/orynq-sdk-conduct test:exports` to check the ESM and CommonJS entry points. On Node 22.13+ with `node:sqlite`, this also checks that restored guards and their errors use the classes exported by the package root. Use that runtime for the SQLite mutation tests.
 
 From the workspace root, build the workspace dependencies (`pnpm --filter "@fluxpointstudios/orynq-sdk-conduct..." build`), then run `pnpm exec vitest run packages/conduct/tests`; the restart and composition suites run hosts as child processes that load the built dependencies. Build dependencies before `pnpm --filter @fluxpointstudios/orynq-sdk-conduct typecheck`. `pnpm --filter @fluxpointstudios/orynq-sdk-conduct test:mutations` runs every catalogued mutant against every conduct test, including the child-process suites, after the unmutated suite passes in the same isolated layout; pass mutant names to run a subset. Set `TMPDIR` to choose its evidence directory. Golden mandate bytes, action digests, guard verdicts, denial rule texts, log heads and predicate tuples are reviewed compatibility artifacts; update them only for a deliberate format change.
 
