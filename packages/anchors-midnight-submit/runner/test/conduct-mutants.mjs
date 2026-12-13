@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 
 const controller = "runner/conduct-jobs.ts";
 const job = "src/conduct-job.ts";
-const suite = "runner/test/conduct-jobs.test.ts";
+const suites = ["runner/test/conduct-jobs.test.ts", "runner/test/conduct-standing.test.ts"];
 const variants = [
   ["control"],
   ["terminal_retried", job, "if (rejected ||", "if (false ||"],
@@ -16,18 +16,22 @@ const variants = [
   ["verify_twice", controller, "NOT IN ('verified','failed-terminal')", "NOT IN ('failed-terminal')"],
   ["charge_warmup", controller, "const { chainTime } = await session.ready();", "const chainTime = 0;"],
   ["forget_dispatch", controller, "if (priorDispatch &&", "if (false &&"],
+  ["starve_retry", controller, "attempts: 0, nextAttempt: clock()", "attempts: 0, nextAttempt: 0"],
+  ["no_supervision", controller, "++consecutiveErrors >= 3", "false"],
+  ["duplicate_queued", controller, ".changes === 1", ".changes >= 0"],
+  ["no_failure_reason", job, 'job.failure = rejected ? "refused" : "attempts-exhausted";', ""],
   ["stop_receipt_polling", job, "!dispatched && job.attempts", "job.attempts"],
 ];
 
 const root = mkdtempSync(resolve("runner/test/conduct-check-"));
 try {
   for (const dir of ["src", "runner", "runner/test"]) mkdirSync(join(root, dir));
-  for (const file of ["src/broadcast.ts", "src/submission.ts", "src/keys.ts", "src/preflight.ts", "src/receipt-recovery.ts", "test"]) {
+  for (const file of ["src/broadcast.ts", "src/submission.ts", "src/keys.ts", "src/preflight.ts", "src/receipt-recovery.ts", "runner/standing-service.ts", "test"]) {
     symlinkSync(resolve(file), join(root, file));
   }
   let count;
   for (const [name, target, before, after] of variants) {
-    for (const path of [controller, job, suite]) {
+    for (const path of [controller, job, "runner/test/conduct-fixture.ts", ...suites]) {
       let text = readFileSync(path, "utf8");
       if (path === target) {
         assert.equal(text.split(before).length, 2, name);
@@ -36,14 +40,14 @@ try {
       writeFileSync(join(root, path), text);
     }
     const report = join(root, name + ".json");
-    const run = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", join(root, suite), "--reporter=json", "--outputFile=" + report], { timeout: 180000 });
+    const run = spawnSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", ...suites.map(s => join(root, s)), "--reporter=json", "--outputFile=" + report], { timeout: 180000 });
     assert(!run.error && !run.signal, name);
     const result = JSON.parse(readFileSync(report, "utf8"));
     const cases = result.testResults.flatMap(t => t.assertionResults);
     assert.equal(result.numPendingTests, 0);
     if (name === "control") {
       assert.equal(run.status, 0);
-      assert(cases.length >= 26);
+      assert(cases.length >= 46);
       count = cases.length;
     } else {
       assert.equal(cases.length, count);

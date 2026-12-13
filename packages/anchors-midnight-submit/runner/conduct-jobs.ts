@@ -54,7 +54,7 @@ export function openConductController(options: ConductControllerOptions) {
   async function processJob(job: Stored, chainTime: number) {
     const slot = key(job.id);
     const exhausted = job.attempts >= 6;
-    if (exhausted && !job.dispatched) throw new ConductRefusal("Interrupted retry budget exhausted");
+    if (exhausted && !job.dispatched) throw new Error("Interrupted retry budget exhausted");
     if (!exhausted) job.attempts++;
     if (!job.bytes) job.state = "proving";
     save(job);
@@ -121,37 +121,54 @@ export function openConductController(options: ConductControllerOptions) {
     job.state = "verified";
   }
 
+  // The service supervises exceptions. Classified job outcomes, including outstanding
+  // receipts, are normal turns and must not trigger a service restart.
+  let consecutiveErrors = 0;
+  async function runTurn() {
+    gate.exec("BEGIN IMMEDIATE");
+    try {
+      const due = db.prepare(`SELECT id FROM jobs WHERE json_extract(body,'$.state') NOT IN ('verified','failed-terminal')
+        AND json_extract(body,'$.nextAttempt') <= ? ORDER BY json_extract(body,'$.nextAttempt'), rowid LIMIT 1`).get(clock());
+      if (!due) return { state: "idle" as const };
+      const job = read(String(due.id))!;
+      const { chainTime } = await session.ready();
+      const priorDispatch = job.dispatched;
+      try { await processJob(job, chainTime); }
+      catch (error) {
+        if (error instanceof Error && /restart required/.test(error.message)) throw error;
+        failJob(job, error, clock(), job.dispatched === true);
+        // A later send refusal says nothing about an earlier ambiguous delivery.
+        if (priorDispatch && job.state === "failed-terminal" && journal.live(key(job.id))) {
+          job.recoveryOnly = true;
+          delete job.failure;
+          job.state = "failed-retriable";
+          job.nextAttempt = clock() + 8000;
+        }
+      }
+      save(job);
+      return statusOf(job);
+    } finally { gate.exec("ROLLBACK"); }
+  }
+
   return {
     key,
     enqueue(id: string) {
       key(id);
-      const row: Stored = { id, state: "pending", attempts: 0, nextAttempt: 0 };
-      db.prepare("INSERT OR IGNORE INTO jobs VALUES (?, ?)").run(id, JSON.stringify(row));
+      const row: Stored = { id, state: "pending", attempts: 0, nextAttempt: clock() };
+      return db.prepare("INSERT OR IGNORE INTO jobs VALUES (?, ?)").run(id, JSON.stringify(row)).changes === 1;
     },
     status(id: string) { const row = read(id); return row && statusOf(row); },
     async turn() {
-      gate.exec("BEGIN IMMEDIATE");
       try {
-        const due = db.prepare(`SELECT id FROM jobs WHERE json_extract(body,'$.state') NOT IN ('verified','failed-terminal')
-          AND json_extract(body,'$.nextAttempt') <= ? ORDER BY json_extract(body,'$.nextAttempt'), rowid LIMIT 1`).get(clock());
-        if (!due) return { state: "idle" as const };
-        const job = read(String(due.id))!;
-        const { chainTime } = await session.ready();
-        const priorDispatch = job.dispatched;
-        try { await processJob(job, chainTime); }
-        catch (error) {
-          if (error instanceof Error && /restart required/.test(error.message)) throw error;
-          failJob(job, error, clock(), job.dispatched === true);
-          // A later send refusal says nothing about an earlier ambiguous delivery.
-          if (priorDispatch && job.state === "failed-terminal" && journal.live(key(job.id))) {
-            job.recoveryOnly = true;
-            job.state = "failed-retriable";
-            job.nextAttempt = clock() + 8000;
-          }
-        }
-        save(job);
-        return statusOf(job);
-      } finally { gate.exec("ROLLBACK"); }
+        const result = await runTurn();
+        consecutiveErrors = 0;
+        return result;
+      } catch (error) {
+        // Session warmup can take the full restore margin. It consumes no job or supervisor budget.
+        if (error instanceof Error && /^Standing warmup\b/.test(error.message)) consecutiveErrors = 0;
+        else if (++consecutiveErrors >= 3) throw new Error("Conduct controller restart required", { cause: error });
+        throw error;
+      }
     },
     close() { gate.close(); db.close(); },
   };

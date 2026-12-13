@@ -12,6 +12,7 @@ export type ConductProof =
 export interface ConductStatus {
   id: string;
   state: "pending" | "proving" | "proven" | "submitting" | "verified" | "failed-retriable" | "failed-terminal";
+  failure?: "refused" | "attempts-exhausted";
   attempts: number;
   nextAttempt: number;
   outcome?: ConductOutcome;
@@ -35,6 +36,7 @@ export function failJob(job: ConductStatus, error: unknown, now: number, dispatc
   const rejected = nodeRefusal(error)?.data === "Custom error: 115" || error instanceof ConductRefusal || (error instanceof Error && /Failed direct assertion|Custom(?: error)?[: (]+115\b/i.test(error.message));
   if (rejected || (!dispatched && job.attempts >= 6)) {
     job.state = "failed-terminal";
+    job.failure = rejected ? "refused" : "attempts-exhausted";
     return;
   }
   job.state = "failed-retriable";
