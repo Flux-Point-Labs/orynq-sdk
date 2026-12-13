@@ -265,7 +265,7 @@ it("recovers canonical placement after a reorg without repeating a successful br
   finality.mockResolvedValue({ bytes: f.proof.bytes, block: canonical });
   f.restart(); f.advance();
   expect(await f.jobs.turn()).toMatchObject({
-    state: "verified", attempts: 2, receipt: { block: canonical, txHash: f.proof.txHash, broadcasts: 1 },
+    state: "verified", attempts: 1, receipt: { block: canonical, txHash: f.proof.txHash, broadcasts: 1 },
   });
   expect(f.sends()).toBe(1);
   expect(f.prove).toHaveBeenCalledTimes(1);
@@ -316,4 +316,133 @@ it("recovers an already due receipt ahead of a later arrival", async () => {
   expect(f.jobs.status(next)).toMatchObject({ state: "pending", attempts: 0 });
   expect(f.prove).toHaveBeenCalledTimes(1);
   expect(f.sends()).toBe(1);
+});
+
+it.each(["transport", "genesis"])("preserves queued work through a %s failure and resumes after repair", async problem => {
+  const f = await fixture();
+  const genesis = f.net.genesis;
+  const call = f.options.source.node.call;
+  if (problem === "genesis") f.net.genesis = "cd".repeat(32);
+  else f.options.source.node.call = async () => { throw new Error("private transport detail"); };
+  for (const delay of [1000, 2000, 4000, 8000, 8000, 8000, 8000]) {
+    await f.jobs.turn(); f.restart();
+    expect(f.state()).toMatchObject({ state: "failed-retriable", attempts: 0, reason: "node-identity", nextAttempt: f.now() + delay });
+    expect(JSON.stringify(f.state())).not.toContain("private transport detail");
+    f.advance(delay - 1);
+    expect(await f.jobs.turn()).toEqual({ state: "idle" });
+    f.advance(1);
+  }
+  expect(f.prove).not.toHaveBeenCalled();
+  expect(f.sends()).toBe(0);
+  f.options.source.node.call = call; f.net.genesis = genesis; f.net.landed = true;
+  expect(await f.jobs.turn()).toMatchObject({ state: "verified", attempts: 1 });
+  expect(f.state()).not.toHaveProperty("reason");
+  expect(f.sends()).toBe(1);
+});
+
+it.each(["validation", "journal"])("keeps prepared bytes through a %s outage on the last proving attempt", async phase => {
+  const f = await fixture();
+  for (let n = 0; n < 5; n++) {
+    f.prove.mockRejectedValueOnce(new Error("prover offline"));
+    await f.jobs.turn(); f.advance(8000);
+  }
+  const through = f.options.chain.indexedThrough, runtime = f.net.runtime;
+  if (phase === "validation") f.net.runtime = "0x010101";
+  else f.options.chain.indexedThrough = async () => { throw new Error("unavailable boundary"); };
+  for (let n = 0; n < 8; n++) {
+    await f.jobs.turn(); f.restart();
+    expect(f.state()).toMatchObject({ state: "failed-retriable", attempts: 6, reason: phase, txHash: f.proof.txHash });
+    expect(f.sends()).toBe(0);
+    f.advance(8000);
+  }
+  f.options.chain.indexedThrough = through; f.net.runtime = runtime;
+  const call = f.options.source.node.call;
+  vi.spyOn(f.options.source.node, "call").mockImplementation((method, args) => {
+    if (method === "author_submitExtrinsic") f.net.landed = true;
+    return call(method, args);
+  });
+  expect(await f.jobs.turn()).toMatchObject({ state: "verified", attempts: 6, txHash: f.proof.txHash });
+  expect(f.state()).not.toHaveProperty("reason");
+  expect(f.sends()).toBe(1);
+  expect(f.prove).toHaveBeenCalledTimes(6);
+});
+
+it("retains an accepted transaction during loss of node access without rebroadcast", async () => {
+  const f = await fixture();
+  await f.jobs.turn();
+  expect(f.state()).toMatchObject({ state: "failed-retriable", reason: "receipt" });
+  const genesis = f.net.genesis;
+  f.net.genesis = "ab".repeat(32);
+  for (let n = 0; n < 8; n++) {
+    f.advance(8000); await f.jobs.turn();
+  }
+  expect(f.state()).toMatchObject({ state: "failed-retriable", reason: "node-identity", attempts: 1 });
+  f.net.genesis = genesis; f.net.landed = true; f.advance(8000); f.restart();
+  expect(await f.jobs.turn()).toMatchObject({ state: "verified", receipt: { txHash: f.proof.txHash } });
+  expect(f.sends()).toBe(1);
+});
+
+it("reserves the retry budget for actual sends on a previously prepared transaction", async () => {
+  const f = await fixture();
+  f.net.ambiguous = true;
+  await f.jobs.turn();
+  const runtime = f.net.runtime;
+  f.net.runtime = "0x010101";
+  for (let n = 0; n < 8; n++) {
+    f.advance(8000); await f.jobs.turn();
+  }
+  expect(f.state()).toMatchObject({ state: "failed-retriable", reason: "validation", attempts: 1 });
+  f.net.runtime = runtime; f.net.ambiguous = false; f.advance(8000);
+  await f.jobs.turn();
+  expect(f.sends()).toBe(2);
+  f.net.landed = true; f.advance(8000); await f.jobs.turn();
+  expect(f.state()).toMatchObject({ state: "verified", attempts: 2 });
+  expect(f.sends()).toBe(2);
+});
+
+it("uses durable rollback journal synchronization when opening the queue", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const observed: number[] = [];
+  const execute = DatabaseSync.prototype.exec;
+  const spy = vi.spyOn(DatabaseSync.prototype, "exec").mockImplementation(function(this: InstanceType<typeof DatabaseSync>, sql) {
+    execute.call(this, sql);
+    if (sql.includes("CREATE TABLE IF NOT EXISTS jobs")) {
+      observed.push(Number(this.prepare("PRAGMA synchronous").get()!.synchronous));
+    }
+  });
+  try {
+    const f = await fixture();
+    f.restart();
+    expect(observed).toEqual([3, 3]);
+  } finally { spy.mockRestore(); }
+});
+
+it("requires an explicit retry for an exhausted proof with no payment or submission history", async () => {
+  const f = await fixture();
+  for (let i = 0; i < 6; i++) {
+    f.prove.mockRejectedValueOnce(new Error("prover offline"));
+    await f.jobs.turn(); f.advance(8000);
+  }
+  f.restart();
+  expect(f.state()).toMatchObject({ state: "failed-terminal", failure: "attempts-exhausted", reason: "proof" });
+  expect(f.jobs.enqueue(id)).toBe(false);
+  expect(f.jobs.retryExhausted(id)).toBe(true);
+  expect(f.jobs.retryExhausted(id)).toBe(false);
+  f.net.landed = true;
+  expect(await f.jobs.turn()).toMatchObject({ state: "verified", attempts: 1 });
+  expect(f.jobs.retryExhausted(id)).toBe(false);
+  expect(f.sends()).toBe(1);
+});
+
+it("does not reopen a terminal refusal or a journalled attempt", async () => {
+  const f = await fixture();
+  f.prove.mockRejectedValueOnce(new Error("Failed direct assertion"));
+  const refusal = await f.jobs.turn();
+  expect(f.jobs.retryExhausted(id)).toBe(false);
+  expect(f.state()).toEqual(refusal);
+  const g = await fixture();
+  g.net.ambiguous = true;
+  await g.jobs.turn();
+  expect(g.jobs.retryExhausted(id)).toBe(false);
+  expect(g.sends()).toBe(1);
 });

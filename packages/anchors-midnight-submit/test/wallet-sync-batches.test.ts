@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -135,12 +135,14 @@ describe("the wallet's DUST sync by projections", () => {
       ["ignore-writer", " || Option.getOrNull(writer) === SnapshotFormat.V1_SNAPSHOT_WRITER", handover],
       ["ignore-version", " || protocolVersion.value < MIDNIGHT_FORKS.v9", legacy],
     ] as const;
-    const scratch = mkdtempSync(join(import.meta.dirname, ".wallet-"));
+    const scratch = mkdtempSync(join(dir, "wallet-"));
     try {
+      symlinkSync(join(import.meta.dirname, "../node_modules"), join(scratch, "node_modules"), "dir");
+      symlinkSync(join(import.meta.dirname, "../src"), join(scratch, "src"), "dir");
       for (const [name, edit, snapshot] of mutations) {
         expect(source.split(edit), name).toHaveLength(2);
         const file = join(scratch, name + ".ts");
-        writeFileSync(file, source.replace(edit, "").replaceAll('from "./', 'from "../../src/'));
+        writeFileSync(file, source.replace(edit, "").replaceAll('from "./', 'from "./src/'));
         const mutant = await import(pathToFileURL(file).href) as typeof import("../src/wallet.js");
         writeFileSync(stateFile, JSON.stringify({ ...saved, dust: JSON.stringify(snapshot) }));
         await expect(restore(mutant.openWallet), name).rejects.toThrow("reached facade init");

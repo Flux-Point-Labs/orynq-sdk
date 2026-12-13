@@ -13,6 +13,8 @@ export interface ConductStatus {
   id: string;
   state: "pending" | "proving" | "proven" | "submitting" | "verified" | "failed-retriable" | "failed-terminal";
   failure?: "refused" | "attempts-exhausted";
+  /** Coarse stage only. Raw dependency errors and authorization data stay private. */
+  reason?: "node-identity" | "proof" | "journal" | "authorization" | "validation" | "broadcast" | "receipt";
   attempts: number;
   nextAttempt: number;
   outcome?: ConductOutcome;
@@ -32,13 +34,15 @@ export function summarize(outcome: ConductOutcome): ConductOutcome {
   throw new ConductRefusal("Invalid replay outcome");
 }
 
-export function failJob(job: ConductStatus, error: unknown, now: number, dispatched: boolean): void {
-  const rejected = nodeRefusal(error)?.data === "Custom error: 115" || error instanceof ConductRefusal || (error instanceof Error && /Failed direct assertion|Custom(?: error)?[: (]+115\b/i.test(error.message));
-  if (rejected || (!dispatched && job.attempts >= 6)) {
+export function failJob(job: ConductStatus, error: unknown, now: number, dispatched: boolean, waits: number): void {
+  const assertion = (job.reason === "proof" || job.reason === "broadcast") &&
+    (nodeRefusal(error)?.data === "Custom error: 115" || (error instanceof Error && /Failed direct assertion|Custom(?: error)?[: (]+115\b/i.test(error.message)));
+  const rejected = error instanceof ConductRefusal || assertion;
+  if (rejected || (!dispatched && job.attempts >= 6 && job.reason === "proof")) {
     job.state = "failed-terminal";
     job.failure = rejected ? "refused" : "attempts-exhausted";
     return;
   }
   job.state = "failed-retriable";
-  job.nextAttempt = now + Math.min(8000, 1000 * 2 ** (job.attempts - 1));
+  job.nextAttempt = now + Math.min(8000, 1000 * 2 ** (waits - 1));
 }

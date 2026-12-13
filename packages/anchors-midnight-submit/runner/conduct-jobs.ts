@@ -28,9 +28,9 @@ function key(id: string): AnchorKey {
   if (!hash(id)) throw new TypeError("Expected an approved conduct job digest");
   return { network: "preprod", author: "conduct-v2", registry: "conduct-job", commitment: id, attribute: "00".repeat(32), kind: 17 };
 }
-type Stored = ConductStatus & { dispatched?: boolean; recoveryOnly?: boolean; bytes?: string; ttl?: number; payer?: string };
+type Stored = ConductStatus & { waits?: number; dispatched?: boolean; recoveryOnly?: boolean; bytes?: string; ttl?: number; payer?: string };
 function statusOf(row: Stored): ConductStatus {
-  const { bytes: _bytes, ttl: _ttl, payer: _payer, dispatched: _sent, recoveryOnly: _recover, ...status } = row;
+  const { waits: _waits, bytes: _bytes, ttl: _ttl, payer: _payer, dispatched: _sent, recoveryOnly: _recover, ...status } = row;
   return status;
 }
 
@@ -43,7 +43,7 @@ export function openConductController(options: ConductControllerOptions) {
   const db = new DatabaseSync(join(directory, "conduct.sqlite"));
   // Hold the process gate across awaited calls, independently of the committed job transitions.
   const gate = new DatabaseSync(join(directory, "turn.sqlite"));
-  db.exec(`PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;
+  db.exec(`PRAGMA synchronous=EXTRA; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, body TEXT NOT NULL) STRICT`);
   const save = (row: Stored) => db.prepare("UPDATE jobs SET body=? WHERE id=?").run(JSON.stringify(row), row.id);
   const read = (id: string): Stored | undefined => {
@@ -54,13 +54,17 @@ export function openConductController(options: ConductControllerOptions) {
   async function processJob(job: Stored, chainTime: number) {
     const slot = key(job.id);
     const exhausted = job.attempts >= 6;
-    if (exhausted && !job.dispatched) throw new Error("Interrupted retry budget exhausted");
-    if (!exhausted) job.attempts++;
-    if (!job.bytes) job.state = "proving";
-    save(job);
+    job.reason = "node-identity";
     await assertChainIdentity(source, "preprod");
     if (!job.bytes) {
+      job.reason = "proof";
+      if (exhausted) throw new Error("Interrupted retry budget exhausted");
       if (journal.history(slot).length) throw new ConductRefusal("Job state missing for existing journal slot");
+      // Reserve a proof attempt before invoking the prover. A prepared result carries
+      // its first send across restarts, even if this was the final proof attempt.
+      job.attempts++;
+      job.state = "proving";
+      save(job);
       const proof = await prove(job.id);
       job.outcome = summarize(proof.outcome);
       if (!("bytes" in proof) || (job.outcome.kind !== "proved" && job.outcome.kind !== "deny")) throw new ConductRefusal("No provable step");
@@ -73,6 +77,7 @@ export function openConductController(options: ConductControllerOptions) {
       job.state = "proven";
       save(job);
     }
+    job.reason = "journal";
     const bytes = Buffer.from(job.bytes, "hex");
     const txHash = job.txHash;
     if (!hash(txHash) || finalTransaction(bytes).transactionHash() !== txHash) throw new ConductRefusal("Invalid saved hash");
@@ -87,6 +92,7 @@ export function openConductController(options: ConductControllerOptions) {
     if (!readOnly && (!held || (held.state === "pending" && !held.broadcasts))) {
       const ttl = new Date(job.ttl!);
       const check = async () => {
+        job.reason = "authorization";
         const point = await session.ready();
         if (!(ttl.getTime() > point.chainTime)) throw new ConductRefusal("Expired transaction");
         await authorize(structuredClone(statusOf(job)), Uint8Array.from(bytes));
@@ -94,24 +100,31 @@ export function openConductController(options: ConductControllerOptions) {
       await check();
       job.state = "submitting";
       save(job);
+      job.reason = "journal";
       await journal.submitOnce(slot, {
         chain, txHash,
         prepare: async () => ({ bytes, ttl, ...(job.payer === undefined ? {} : { payer: job.payer }) }),
         broadcast: async exact => {
           if (!bytes.equals(exact)) throw new ConductRefusal("Unexpected journal bytes");
+          job.reason = "node-identity";
           await assertChainIdentity(source, "preprod");
+          job.reason = "validation";
           const validity = await validateOnNode(source, exact);
           if (!validity.valid) {
             if (validity.refusal === "invalid") throw new ConductRefusal("Node refused transaction");
             throw new Error("Node validity unavailable");
           }
           await check();
+          // A resend consumes budget only once all prerequisites passed.
+          job.reason = "broadcast";
+          if (job.dispatched) job.attempts++;
           job.dispatched = true;
           save(job);
           await broadcast(source, exact);
         },
       });
     }
+    job.reason = "receipt";
     const receipt = await recoverJournalledReceipt({ journal, key: slot, chain, expectedBytes: bytes,
       verify: h => verifyFinalizedTransaction(h, { source, checkpoints }) });
     if (receipt.txHash !== txHash || !hash(receipt.block.hash) || !Number.isSafeInteger(receipt.block.height) || receipt.block.height < 1) {
@@ -119,6 +132,8 @@ export function openConductController(options: ConductControllerOptions) {
     }
     job.receipt = receipt;
     job.state = "verified";
+    delete job.reason;
+    delete job.waits;
   }
 
   // The service supervises exceptions. Classified job outcomes, including outstanding
@@ -136,7 +151,9 @@ export function openConductController(options: ConductControllerOptions) {
       try { await processJob(job, chainTime); }
       catch (error) {
         if (error instanceof Error && /restart required/.test(error.message)) throw error;
-        failJob(job, error, clock(), job.dispatched === true);
+        // Holds back off on their own clock. They cannot spend the proof/send budget.
+        job.waits = (job.waits ?? 0) + 1;
+        failJob(job, error, clock(), job.dispatched === true, job.waits);
         // A later send refusal says nothing about an earlier ambiguous delivery.
         if (priorDispatch && job.state === "failed-terminal" && journal.live(key(job.id))) {
           job.recoveryOnly = true;
@@ -156,6 +173,18 @@ export function openConductController(options: ConductControllerOptions) {
       key(id);
       const row: Stored = { id, state: "pending", attempts: 0, nextAttempt: clock() };
       return db.prepare("INSERT OR IGNORE INTO jobs VALUES (?, ?)").run(id, JSON.stringify(row)).changes === 1;
+    },
+    /** Operator retry for exhausted proving only. Never reopen refusals or prepared work. */
+    retryExhausted(id: string) {
+      const slot = key(id);
+      gate.exec("BEGIN IMMEDIATE");
+      try {
+        const row = read(id);
+        if (!row || row.state !== "failed-terminal" || row.failure !== "attempts-exhausted" ||
+            row.dispatched || row.bytes || row.txHash || row.outcome || row.receipt || journal.history(slot).length) return false;
+        save({ id, state: "pending", attempts: 0, nextAttempt: clock() });
+        return true;
+      } finally { gate.exec("ROLLBACK"); }
     },
     status(id: string) { const row = read(id); return row && statusOf(row); },
     async turn() {
