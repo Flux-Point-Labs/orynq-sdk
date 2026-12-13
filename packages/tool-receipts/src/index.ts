@@ -62,3 +62,5 @@ export type { SigningProxy, SigningProxyOptions, JwsAlg } from "./signing-proxy.
 
 /** Package version. */
 export const VERSION = "0.2.2";
+
+export { readConductToolEffect, type ConductToolContext } from "./conduct-effect.js";

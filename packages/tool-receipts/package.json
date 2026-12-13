@@ -59,7 +59,8 @@
   "bugs": "https://github.com/Flux-Point-Studios/orynq-sdk/issues",
   "dependencies": {
     "@fluxpointstudios/orynq-sdk-core": "workspace:*",
-    "@fluxpointstudios/orynq-sdk-process-trace": "workspace:*"
+    "@fluxpointstudios/orynq-sdk-process-trace": "workspace:*",
+    "@noble/curves": "1.9.7"
   },
   "devDependencies": {
     "tsup": "^8.0.1",
