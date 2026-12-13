@@ -14,7 +14,7 @@ import { loadUnit } from "./harness.js";
 import { stepWitnessFunctions } from "../../src/conduct/step-opening.js";
 import { deployState, REPLAY_FIXTURE_KEYS } from "./replay.js";
 import {
-  AT_NOW, BOUND, C2, deployReplay2, fixtureV2, genesisOf, handPayments, inOneCheckpoint, mandateCall, NOW, poised, REPLAY2_CASES, REPLAY2_FIXTURE_KEYS,
+  AT_NOW, BOUND, C2, deployReplay2, fixtureV2, genesisOf, handPayments, inOneCheckpoint, issuedReplay2, mandateCall, NOW, poised, REPLAY2_CASES, REPLAY2_FIXTURE_KEYS,
   REPLAY2_UNIT, replay2Build, rollsOf, stepCalls, withState,
 } from "./replay2.js";
 import { runCaseV2, SALT, traceWorldV2, v2World } from "./steps2.js";
@@ -145,13 +145,8 @@ describe("the endorser dispatches by generation: v2 checkpoints under the pinned
   const endorserV2 = (mandate: MandateV2, pins: { v2?: string } = { v2: V2_KEYS }, identity?: string) =>
     Object.assign(signerOf(ROSTER[0]!), { verifierKeysDigest: PINNED_KEYS, ...(pins.v2 === undefined ? {} : { verifierKeysDigestV2: pins.v2 }), trustSchedule: scheduleV2(mandate, identity) });
 
-  // The honest genesis checkpoint of the cumulative chain, deployed from `keys` and replayed in JS.
-  async function replayed(keys = REPLAY2_FIXTURE_KEYS) {
-    const { world, openings } = await fixtureV2("cumulative");
-    const build = await replay2Build(REPLAY2_UNIT, keys);
-    const deployment = await deployState(replayDeployStateV2(8, build, genesisCheckpointV2(C2(world.mandate), SALT, rollsOf(openings))), REPLAY2_UNIT);
-    deployment.call(mandateCall(world.mandate), NOW);
-    for (const call of stepCalls(openings)) deployment.call(call, NOW);
+  async function replayed(keys = REPLAY2_FIXTURE_KEYS, short = false) {
+    const { world, build, deployment } = short ? await shortReplay() : await issuedReplay2(REPLAY2_UNIT, keys);
     const checkpoint = (identity = mandateCommitmentV2Hex(world.mandate)): ConductCheckpointV2 => ({
       generation: CONDUCT_REPLAY_V2, network: "undeployed", contractAddress: deployment.address, provider: "local", guardRunId: "replay-v2", mandateCommitment: identity,
       height: 0n, predecessorRoot: CONDUCT_CHAIN_GENESIS_ROOT, start: genesisCursorV2(SALT), end: replayCursorV2(deployment.ledger()),
@@ -161,7 +156,25 @@ describe("the endorser dispatches by generation: v2 checkpoints under the pinned
   }
   const outcome = (p: Promise<unknown>) => p.then(() => "signed", (error: Error) => error.message);
 
-  it("signs the honest v2 checkpoint", async () => {
+  async function shortReplay() {
+    const { world, openings } = await fixtureV2("cumulative");
+    const build = await replay2Build();
+    const deployment = await deployState(replayDeployStateV2(8, build, genesisCheckpointV2(C2(world.mandate), SALT, rollsOf(openings))), REPLAY2_UNIT);
+    deployment.call(mandateCall(world.mandate), NOW);
+    for (const call of stepCalls(openings)) deployment.call(call, NOW);
+    return { world, build, deployment };
+  }
+
+  it("refuses the compiled short-DID fixture before claiming", async () => {
+    const { world, build, deployment, checkpoint } = await replayed(REPLAY2_FIXTURE_KEYS, true);
+    const issued = await replayed();
+    const read = { ...readOf(issued.world.mandate, deployment), mandate: world.mandate };
+    const signer = endorserV2(world.mandate);
+    expect(await outcome(endorse(build, signer, checkpoint(), read))).toMatch(/issuance/i);
+    expect(signer.claims).toBe(0);
+  });
+
+  it("signs the synthetic full-DID v2 checkpoint", async () => {
     const { world, build, deployment, checkpoint } = await replayed();
     expect(await outcome(endorse(build, endorserV2(world.mandate), checkpoint(), readOf(world.mandate, deployment)))).toBe("signed");
   });
@@ -186,10 +199,8 @@ describe("the endorser dispatches by generation: v2 checkpoints under the pinned
   });
 
   it("refuses a deployment whose replay never reached its end: the mandate opened, no step replayed", async () => {
-    const { world, openings } = await fixtureV2("cumulative");
-    const { build, checkpoint } = await replayed();
-    const partial = await deployReplay2(genesisCheckpointV2(C2(world.mandate), SALT, rollsOf(openings)));
-    partial.call(mandateCall(world.mandate), NOW);
+    const { world, build, checkpoint } = await replayed();
+    const { deployment: partial } = await issuedReplay2(REPLAY2_UNIT, REPLAY2_FIXTURE_KEYS, false);
     const { contractAddress: _address, ...rest } = checkpoint();
     expect(await outcome(endorse(build, endorserV2(world.mandate), { ...rest, contractAddress: partial.address }, readOf(world.mandate, partial))))
       .toBe("The contract does not hold the checkpoint's completed replay at its end cursor");

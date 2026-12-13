@@ -1,13 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CONDUCT_CHAIN_GENESIS_ROOT, CONDUCT_REPLAY_V2, conductVerifierKeysDigest, mandateCommitment, type ConductCheckpointV2 } from "@fluxpointstudios/orynq-sdk-conduct";
+import { CONDUCT_CHAIN_GENESIS_ROOT, CONDUCT_REPLAY_V2, conductVerifierKeysDigest, decodeMandate, encodeMandate, mandateCommitment, type ConductCheckpointV2 } from "@fluxpointstudios/orynq-sdk-conduct";
 import { describe, expect, it } from "vitest";
 import * as endorserUnit from "../../src/conduct-replay.js";
 import * as replayUnit from "../../src/conduct/replay-v2.js";
 import { OPERATOR, operatorSignature, PINNED_KEYS, readOf, ROSTER, signerOf, TRUST } from "./endorsing.js";
-import { deployState, REPLAY_FIXTURE_KEYS } from "./replay.js";
-import { BOUND, C2, fixtureV2, mandateCall, NOW, REPLAY2_FIXTURE_KEYS, REPLAY2_UNIT, replay2Build, rollsOf, stepCalls } from "./replay2.js";
+import { REPLAY_FIXTURE_KEYS } from "./replay.js";
+import { BOUND, C2, issuedReplay2, REPLAY2_FIXTURE_KEYS, REPLAY2_UNIT } from "./replay2.js";
 import { runCaseV2, SALT, v2World } from "./steps2.js";
 import { STEP_FIXTURE, worldOf } from "./steps.js";
 
@@ -24,6 +24,7 @@ const SRC_MUTANTS: Readonly<Record<string, SrcMutant>> = {
   salt2_fixed: { file: REPLAY_SOURCE, edits: [["new Uint8Array(randomBytes(32))", "new Uint8Array(32).fill(randomBytes(0).length)"]] },
   // A v2 checkpoint held to the endorser's v1 pin.
   dispatch2_v1_keys: { file: ENDORSER_SOURCE, edits: [["  pinned: pins => pins.verifierKeysDigestV2,", "  pinned: pins => pins.verifierKeysDigest,"]] },
+  endorse2_issuance: { file: ENDORSER_SOURCE, edits: [["if (!verifyMandateIssuance(read.mandate, read.issuance))", "if (false)"]] },
   // A v2 mandate identified by C.
   endorse2_identity_c: { file: ENDORSER_SOURCE, edits: [["  identity: mandate => mandateCommitmentV2Hex(mandate as MandateV2),", "  identity: mandate => mandateCommitmentHex(mandate),"]] },
 };
@@ -55,12 +56,8 @@ async function missOutcome(module: typeof replayUnit) {
 const saltsDiffer = (module: typeof replayUnit) => Buffer.from(module.newReplaySalt()).toString("hex") !== Buffer.from(module.newReplaySalt()).toString("hex");
 
 // The honest cumulative chain deployed from `keys`; the endorser judges the checkpoint naming `identity` (its C2 unless named).
-async function endorsement(module: typeof endorserUnit, keys: Readonly<Record<string, Uint8Array>>, identity?: (c2: string, c: string) => string): Promise<string> {
-  const { world, openings } = await fixtureV2("cumulative");
-  const build = await replay2Build(REPLAY2_UNIT, keys);
-  const deployment = await deployState(endorserUnit.replayDeployStateV2(8, build, endorserUnit.genesisCheckpointV2(C2(world.mandate), SALT, rollsOf(openings))), REPLAY2_UNIT);
-  deployment.call(mandateCall(world.mandate), NOW);
-  for (const call of stepCalls(openings)) deployment.call(call, NOW);
+async function endorsement(module: typeof endorserUnit, keys: Readonly<Record<string, Uint8Array>>, identity?: (c2: string, c: string) => string, issuance: "v1" | "v2" = "v2"): Promise<string> {
+  const { world, build, deployment } = await issuedReplay2(REPLAY2_UNIT, keys);
   const c2 = Buffer.from(C2(world.mandate)).toString("hex");
   const named = identity === undefined ? c2 : identity(c2, Buffer.from(mandateCommitment(world.mandate)).toString("hex"));
   const checkpoint: ConductCheckpointV2 = {
@@ -72,7 +69,8 @@ async function endorsement(module: typeof endorserUnit, keys: Readonly<Record<st
     verifierKeysDigest: PINNED_KEYS, verifierKeysDigestV2: conductVerifierKeysDigest(REPLAY2_FIXTURE_KEYS),
     trustSchedule: [{ network: "undeployed", trust: TRUST, mandates: { [named]: OPERATOR.publicKey }, ended: {} }],
   });
-  return module.endorseReplayCheckpoint(endorser, checkpoint, build, { ...readOf(world.mandate, deployment), operatorSignature: operatorSignature(checkpoint) })
+  const signed = issuance === "v1" ? decodeMandate(encodeMandate(world.mandate)) : world.mandate;
+  return module.endorseReplayCheckpoint(endorser, checkpoint, build, { ...readOf(signed, deployment), mandate: world.mandate, operatorSignature: operatorSignature(checkpoint) })
     .then(() => "signed", (error: Error) => error.message);
 }
 
@@ -91,6 +89,12 @@ describe("the v2 replay's src mutants are killed, with the source as the control
     expect(await endorsement(endorserUnit, REPLAY2_FIXTURE_KEYS), "control signs the honest build").toBe("signed");
     expect(await endorsement(endorserUnit, REPLAY_FIXTURE_KEYS), "control").toBe("The replay build's verifier keys are not the pinned ones");
     expect(await endorsement(await loadMutant("dispatch2_v1_keys"), REPLAY_FIXTURE_KEYS), "mutant survived").toBe("signed");
+  });
+
+  it("endorse2_issuance: the principal must sign C2 for a v2 checkpoint", async () => {
+    const check = (unit: typeof endorserUnit) => endorsement(unit, REPLAY2_FIXTURE_KEYS, undefined, "v1");
+    expect(await check(endorserUnit), "control").toBe("Invalid principal issuance");
+    expect(await check(await loadMutant("endorse2_issuance")), "mutant survived").toBe("signed");
   });
 
   it("endorse2_identity_c: the source refuses a v2 checkpoint that names its mandate by C, which the mutant signs", async () => {

@@ -8,15 +8,14 @@ import * as L8 from "@midnightntwrk/ledger-v8";
 import * as L9 from "@midnightntwrk/ledger-v9";
 import { describe, expect, it } from "vitest";
 import { endorseReplayCheckpoint, genesisCheckpoint, replayCursor, replayDeployState, type ReplayLedger } from "../../src/conduct-replay.js";
-import { endorse, endorsersFor, type FixtureKey, keyOf, OPERATOR, operatorSignature, PINNED_KEYS, readOf, ROSTER, scheduleOf, signerOf, TRUST, type ReplayRead } from "./endorsing.js";
+import { endorse, endorsersFor, issuedCase as cumulative, type FixtureKey, keyOf, OPERATOR, operatorSignature, PINNED_KEYS, readOf, ROSTER, scheduleOf, signerOf, TRUST, type ReplayRead } from "./endorsing.js";
 import { loadUnit } from "./harness.js";
 import {
   constructedReplay, deployReplay, deployState, OTHER_VERIFIER_KEY, REPLAY_FIXTURE_KEYS, replayBuild, tracedPayments, withFieldsOf, type ReplayDeployment,
 } from "./replay.js";
 import { stepOpeningOf, type StepOpening } from "../../src/conduct/step-opening.js";
-import { rederivedStep, runCase, STEP_FIXTURE, worldOf } from "./steps.js";
+import { rederivedStep, runCase, worldOf } from "./steps.js";
 
-const cumulative = STEP_FIXTURE.cases.find(c => c.name === "cumulative")!;
 // Cap 9 in windows of 4 s.
 const world = worldOf(cumulative);
 const atomsOf = (o: StepOpening) => o.statement.atoms as Uint8Array;
@@ -650,3 +649,16 @@ async function rereads(run: (wrap: <T>(value: T) => T) => unknown): Promise<stri
   await run(value => counted(value, counts, `$${argument++}`));
   return [...counts].filter(([, n]) => n > 1).map(([name, n]) => `${name} x${n}`);
 }
+
+describe("the endorser checks principal issuance before claiming", () => {
+  it.each(["absent", "invalid"])("refuses %s issuance", async label => {
+    const [first] = (await runCase(cumulative, 0)).map(e => stepOpeningOf(e, world));
+    const d = await deployReplay(genesisCheckpoint(atomsOf(first!), [rootOf(first!)]));
+    d.js(first!);
+    const c = checkpointOf(d, 0n, CONDUCT_CHAIN_GENESIS_ROOT, CONDUCT_GENESIS_CURSOR);
+    const read = { ...evidence(d) } as Partial<ReplayRead>;
+    if (label === "absent") Reflect.deleteProperty(read, "issuance");
+    else Object.assign(read, { issuance: { publicKey: OPERATOR.publicKey, signature: operatorSignature(c) } });
+    await refusedByAll(c, read as ReplayRead, /issuance/i);
+  });
+});

@@ -1,7 +1,9 @@
+import * as runtime from "@midnight-ntwrk/compact-runtime";
+import * as L8 from "@midnightntwrk/ledger-v8";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  actionDigestV2Hex, CONDUCT_GENESIS_CURSOR, mandateCommitment, mandateCommitmentV2, toProcessTraceEvent, type ConductReplayCursorV2, type GuardEvent,
+  actionDigestV2Hex, CONDUCT_GENESIS_CURSOR, mandateAtomsCommitmentV2, mandateCommitment, mandateCommitmentV2, toProcessTraceEvent, type ConductReplayCursorV2, type GuardEvent,
   type MandateV2, type PaymentAction,
 } from "@fluxpointstudios/orynq-sdk-conduct";
 import { addEvent, addSpan, createTrace } from "@fluxpointstudios/orynq-sdk-process-trace";
@@ -12,6 +14,7 @@ import {
 import { stepOpeningV2Of, type StepOpeningV2, type StepStateV2, type StepWorldV2 } from "../../src/conduct/step-opening.js";
 import { mandateCircuitV2Name, REPLAY_V2_MANDATES, REPLAY_V2_STEPS, stateCommitmentV2, stepOpeningV2 } from "../../scripts/conduct/template.mjs";
 import { loadUnit, type CheckTimes } from "./harness.js";
+import { issuedCase } from "./endorsing.js";
 import { deployState, type ReplayDeployment } from "./replay.js";
 import { MAX_U64 } from "./cases.js";
 import { openingOf, runCaseV2, SALT, v2World } from "./steps2.js";
@@ -48,6 +51,30 @@ export const mandateCall = (mandate: MandateV2): ReplayCallV2 => mandateOpeningV
 export const stepCalls = (openings: readonly StepOpeningV2[], bound = BOUND, targets = openings.map(o => o.statement.rollAfter as Uint8Array)): ReplayCallV2[] =>
   replayLinksV2(targets, bound).map((link, i) => ({ circuit: openings[i]!.circuit, witnesses: openings[i]!.witnesses, args: [openings[i]!.statement, link] }));
 export const rollsOf = (openings: readonly StepOpeningV2[]) => openings.map(o => o.statement.rollAfter as Uint8Array);
+
+/**
+ * Synthetic endorser evidence. The pinned m2_step opening accepts only short fixture DIDs.
+ * Keep the compiled constructor and all steps, and supply the post-opening K2 cell for a
+ * full Ed25519 principal locally. This does not establish a compiled full-DID opening.
+ */
+export async function issuedReplay2(unit = REPLAY2_UNIT, keys = REPLAY2_FIXTURE_KEYS, complete = true) {
+  const base = worldOf(issuedCase);
+  const world = v2World(base);
+  const openings = (await runCaseV2(issuedCase)).map(step => openingOf(step, base));
+  const build = await replay2Build(unit, keys);
+  const state = replayDeployStateV2(8, build, genesisCheckpointV2(C2(world.mandate), SALT, rollsOf(openings)));
+  const opened = L8.ContractState.deserialize(state.serialize());
+  const cells = runtime.StateValue.decode(opened.data.state.encode() as never).asArray()!;
+  const bytes = new runtime.CompactTypeBytes(32);
+  const atoms = mandateAtomsCommitmentV2(world.mandate);
+  cells[6] = runtime.StateValue.newCell({ value: bytes.toValue(atoms), alignment: bytes.alignment() });
+  const root = cells.reduce((array, cell) => array.arrayPush(cell), runtime.StateValue.newArray());
+  opened.data = new L8.ChargedState(L8.StateValue.decode(root.encode() as never));
+  const deployment = await deployState(state, unit, opened);
+  if (!Buffer.from(deployment.ledger().atoms as Uint8Array).equals(atoms)) throw new Error("Unexpected v2 ledger layout");
+  if (complete) for (const call of stepCalls(openings)) deployment.call(call, NOW);
+  return { world, build, deployment };
+}
 
 /** A fixture case as a v2 world and the honest v2 openings of its steps, made once per run. */
 const fixtures = new Map<string, Promise<{ world: StepWorldV2; openings: StepOpeningV2[] }>>();

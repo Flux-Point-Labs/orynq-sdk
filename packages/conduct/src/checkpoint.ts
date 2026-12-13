@@ -183,7 +183,7 @@ function u64(value: unknown, name: string): bigint {
 
 // Refuses with a TypeError bytes that are not the RFC 8032 encoding of a point of the prime-order subgroup: no point, a
 // non-canonical spelling, the identity or another small-order point, or a point with a torsion component.
-function requirePrimeOrderPoint(bytes: Uint8Array): void {
+export function requirePrimeOrderPoint(bytes: Uint8Array): void {
   let point: InstanceType<typeof ed25519.Point>;
   try {
     point = ed25519.Point.fromHex(bytes, false);
@@ -355,7 +355,7 @@ function followsOf(checkpoint: ConductCheckpoint, predecessor: ConductCheckpoint
 }
 
 // Whether `signature` is a strict Ed25519 signature over `digest` by a key of `roster`, named exactly as the roster names it.
-function signsDigest(digest: Uint8Array, roster: ReadonlySet<string>, publicKey: string, signature: string): boolean {
+export function signsDigest(digest: Uint8Array, roster: ReadonlySet<string>, publicKey: string, signature: string): boolean {
   if (!roster.has(publicKey) || !/^[0-9a-f]{128}$/.test(signature)) return false;
   const bytes = hexToBytes(signature);
   try {

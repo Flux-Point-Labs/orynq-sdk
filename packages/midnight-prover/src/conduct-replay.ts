@@ -12,7 +12,7 @@ import {
   mandateAtomsCommitmentV2, mandateCommitmentHex, mandateCommitmentV2Hex, snapshotBytes, snapshotConductCheckpoint, snapshotConductCursor,
   snapshotConductCursorV2, snapshotConductLink, snapshotConductSigner, snapshotConductTrustSchedule, snapshotList, snapshotRecord,
   type ConductCheckpoint, type ConductCheckpointLink, type ConductCheckpointSignature, type ConductReplayCursor, type ConductReplayCursorV2, type ConductSigner,
-  type ConductTrustSchedule, type MandateV1, type MandateV2,
+  verifyMandateIssuance, type MandateIssuance, type ConductTrustSchedule, type MandateV1, type MandateV2,
 } from "@fluxpointstudios/orynq-sdk-conduct";
 import {
   constructorArgumentsV2, replayArgumentsV2, replayCursorV2, snapshotReplayCheckpointV2, type ReplayCheckpointV2,
@@ -183,6 +183,8 @@ type EndorserPins = ReturnType<typeof snapshotEndorser>;
 export interface ReplayEndorsementEvidence {
   /** The checkpoint's mandate: a v1 mandate for a v1 checkpoint, the v2 mandate whose C2 it names for a v2 one. */
   readonly mandate: MandateV1 | MandateV2;
+  /** Ed25519 issuance by the principal over C for v1 or C2 for v2. */
+  readonly issuance: MandateIssuance;
   readonly deployTransaction: Uint8Array;
   readonly contractState: Uint8Array;
   readonly operatorSignature: string;
@@ -190,10 +192,13 @@ export interface ReplayEndorsementEvidence {
 }
 
 function snapshotEvidence(source: ReplayEndorsementEvidence, schedule: ConductTrustSchedule, generation: ReplayGeneration): ReplayEndorsementEvidence {
-  const fields = snapshotRecord(source, ["mandate", "deployTransaction", "contractState", "operatorSignature", "predecessor"], "Invalid endorsement evidence");
+  const fields = snapshotRecord(source, ["mandate", "issuance", "deployTransaction", "contractState", "operatorSignature", "predecessor"], "Invalid endorsement evidence or missing issuance");
+  const issuance = snapshotRecord(fields.issuance, ["publicKey", "signature"], "Invalid principal issuance");
+  if (typeof issuance.publicKey !== "string" || typeof issuance.signature !== "string") throw new TypeError("Invalid principal issuance");
   if (typeof fields.operatorSignature !== "string") throw new TypeError("Invalid operator signature");
   return Object.freeze({
     mandate: generation.mandate(fields.mandate),
+    issuance: { publicKey: issuance.publicKey, signature: issuance.signature },
     deployTransaction: snapshotBytes(fields.deployTransaction, "Invalid deploy transaction"),
     contractState: snapshotBytes(fields.contractState, "Invalid contract state"),
     operatorSignature: fields.operatorSignature,
@@ -344,6 +349,7 @@ export async function endorseReplayCheckpoint(
   const keys = conductVerifierKeysDigest(replay.verifierKeys);
   if (keys !== pinned || keys !== body.verifierKeysDigest) throw new Error("The replay build's verifier keys are not the pinned ones");
   requireDeployment(generation, body, replay, read);
+  if (!verifyMandateIssuance(read.mandate, read.issuance)) throw new Error("Invalid principal issuance");
   // The claim is the operator-authorized body, so the key signs one body per position, the identical one again on retry.
   const recorded = Buffer.from(conductCheckpointBodyDigest(body)).toString("hex");
   if (await pins.claim(`${body.mandateCommitment}:${body.height}`, recorded) !== recorded) {

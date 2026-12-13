@@ -42,6 +42,8 @@ compactc 0.31.1 has block-time comparisons (`blockTimeLt`, `blockTimeGte` and th
 
 ## Endorsing
 
+Endorsement requires `evidence.issuance` from the principal over C2. The pinned replay2 mandate class uses a shortened synthetic principal DID. That class can exercise replay but cannot receive a principal-authenticated endorsement. A future class must fit a full Ed25519 did:key and have its own reviewed build pins.
+
 `endorseReplayCheckpoint` dispatches by the checkpoint's generation. A v2 checkpoint is endorsed only by an endorser that pins a v2 build (`verifierKeysDigestV2`) whose keys digest the build's and the checkpoint's verifier keys digest both equal; the v1 pin is never consulted for it. Its mandate is the v2 mandate whose C2 the checkpoint names; its deploy state must equal, byte for byte, what the pinned v2 constructor deploys for that C2, the checkpoint's height, predecessor and start cursor and the sealed target chain head; and its current state must hold the completed replay at the checkpoint's end cursor with the mandate's own K2. A v1 checkpoint is endorsed as before.
 
 ## Typed outcomes
