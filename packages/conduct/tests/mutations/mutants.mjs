@@ -116,6 +116,7 @@ const accounting = [
   ["H13_head_chain_unlinked", "log.ts", "    .update(Buffer.from(current.hash, \"hex\"))\n", ""],
   ["H14_head_domain_dropped", "log.ts", "    .update(GUARD_LOG_DOMAIN)\n", ""],
   ["sqlite_count_only", "sqlite.ts", "!sameGuardLogHead(current, expected)", "current.count !== expected.count"],
+  ["sqlite_sync_full", "sqlite.ts", "PRAGMA synchronous=EXTRA", "PRAGMA synchronous=FULL"],
   ["sqlite_autocommit", "sqlite.ts", 'return this.transaction("BEGIN IMMEDIATE", () => {', "return (work => work())(() => {"],
   ["H15_future_action_time_allowed", "guard.ts", "    if (action.timestamp > enforcedAt) throw new Error(\"action timestamp must not be later than the guard clock\");\n", ""],
   ["H16_evaluate_notBefore_removed", "guard.ts", "    if (action.timestamp < validityWindow.notBefore) return deny(\"MANDATE_NOT_YET_VALID\");\n", ""],

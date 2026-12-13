@@ -22,6 +22,21 @@ const memory = new MemoryGuardLog();
 new MandateGuard({ ...config, history: "fresh", onEvent: memory.append.bind(memory) }).enforce(payment);
 const first = memory.history().events[0]!;
 
+it("uses synchronous EXTRA on each guard connection, including after reopen", () => {
+  const file = path();
+  for (const reopening of [false, true]) {
+    const log = new SqliteGuardLog(file);
+    try {
+      // synchronous is connection-local. A second connection would read its own default.
+      const db = log["db"];
+      expect(db.prepare("PRAGMA main.journal_mode").get()?.journal_mode).toBe("delete");
+      expect(db.prepare("PRAGMA main.synchronous").get()?.synchronous).toBe(3);
+      if (reopening) expect(log.history()).toEqual(memory.history());
+      else log.append(first, GUARD_LOG_GENESIS);
+    } finally { log.close(); }
+  }
+});
+
 it("checks count and hash on append and replays a consistent history", () => {
   const file = path();
   const log = new SqliteGuardLog(file);

@@ -108,7 +108,7 @@ try {
 }
 ```
 
-`restore` checks the complete history against its head and replays it through the guard. Each append compares both count and hash in a SQLite write transaction, then commits the event and head with `synchronous=FULL` before returning. Reload after a competing writer wins. The database holds full private actions, including the original identifiers for v2. Protect backups too. Restoring an earlier copy of the entire database requires external rollback detection. A recorded approval alone does not establish execution of the effect.
+`restore` checks the complete history against its head and replays it through the guard. Each append compares both count and hash in a SQLite write transaction, then commits the event and head with [`synchronous=EXTRA`](https://sqlite.org/pragma.html#pragma_synchronous) before returning. In SQLite’s default DELETE journal mode this also syncs the directory after journal removal. Use local storage that honors sync requests. Reload after a competing writer wins. The database holds full private actions, including the original identifiers for v2. Protect backups too. Restoring an earlier copy of the entire database requires external rollback detection. A recorded approval alone does not establish execution of the effect.
 
 ## Process-trace integration
 

@@ -26,7 +26,7 @@ export class SqliteGuardLog {
     }
     this.db = new DatabaseSync(file);
     try {
-      this.db.exec("PRAGMA busy_timeout=10000; PRAGMA synchronous=FULL");
+      this.db.exec("PRAGMA busy_timeout=10000; PRAGMA synchronous=EXTRA");
       this.transaction("BEGIN IMMEDIATE", () => {
         this.db.exec(`
           CREATE TABLE IF NOT EXISTS guard_events(seq TEXT PRIMARY KEY, body BLOB NOT NULL) STRICT;
