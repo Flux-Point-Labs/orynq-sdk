@@ -1,6 +1,6 @@
 # Reading executor reports for conduct reconciliation
 
-Use `readConductToolEffect(event, { signer, publicKey, runId })` with the executor's trusted signer name, Ed25519 public key in PEM format and the enclosing trace's run ID. Supply the pins independently of the event. The reader requires a JWS binding the run ID, request hash and full response. The signing proxy accepts `binding: { runId, requestHash }` with `alg: "EdDSA"`.
+Use `readConductToolEffect(event, { signer, publicKey, runId })` with the executor's trusted signer name, Ed25519 public key as a single canonical SPKI public PEM and the enclosing trace's run ID. Supply the pins independently of the event. The reader requires a prime-order Ed25519 key and a canonical base64url JWS binding the signer in its protected `kid`, the run ID, the request hash and the full response. A retained request payload must hash to the signed request hash. A compact JWS must agree with the receipt’s separate signature field. The signing proxy accepts `binding: { runId, requestHash }` with `alg: "EdDSA"`.
 
 The executor signs and retains this exact response shape in `event.response.payload`.
 

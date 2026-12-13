@@ -114,10 +114,12 @@ A v2 guard run is one process trace of its mandate's guard events alone, so ever
 
 Use `reconcileConductEffects({ operatorKey, observerKey, windowSeconds }, events, effects)` on an authenticated guard history and executor reports for one mandate. Supply the mandate's window size and both pinned, distinct Ed25519 keys in lowercase hex. The caller authenticates the observer. Separate keys alone cannot establish independent operation. Assurance remains `single-operator`.
 
-- For tools, `readConductToolEffect` in the tool-receipts package authenticates the signed execution report and request binding. Use unique effect IDs across the input.
-- For payments, assign `payerEffectInvoice(approval)` as the invoice ID and use `readPayerEffect(status)` with a trusted verification endpoint's settled `PaymentStatus` and UTC settlement time. An unknown invoice still produces an observation, even when no approval is available. This adapter assumes one payment per transaction. The endpoint is responsible for verification and finality.
+- For egress approvals, `readConductToolEffect` in the tool-receipts package authenticates a signed execution report from the pinned executor. Use unique effect IDs across the input.
+- For payments, assign `payerEffectInvoice(approval)` as the invoice ID. Read the trusted endpoint's `PayerSettlement` with `readPayerEffect`. This must describe one actual, finalized output for the transaction on the expected network. The endpoint must verify execution, network, invoice and finality. A bare `PaymentStatus` lacks the output details and is rejected. Never substitute values copied from the invoice or original request.
 
-A match consumes one approval with the same mandate commitment, sequence, action digest and epoch-aligned time window. Repeated receipt IDs are flagged. A settlement in a later window leaves observations in both windows. Missing or unmatched reports are observations only. The result cannot prove completeness or establish a breach.
+A `PayerSettlement` includes the confirmed or consumed status, invoice ID, transaction hash, UTC settlement time and one `settlement` object. Its `amountUnits` is a positive canonical uint64 decimal string in atomic units. Its `asset` and `payTo` must match the guard's asset and counterparty identifiers exactly. Use stable, network-specific identifiers and a trusted source for any conversion between addresses and identifiers. Split payments are unsupported. Keep the full log and settlement details private.
+
+The invoice identifies one approval by mandate commitment, sequence and action digest. Use the original guard events for either encoding. A v2 trace's digested identifiers alone cannot establish a match. A payment consumes that approval only when all three settled fields agree. Tool reports cannot clear payment approvals. Each effect must be at or after guard enforcement and in the same epoch-aligned window. A mismatched payment leaves an outstanding approval and a separate unmatched effect. Unknown invoices are reported even with an empty log. Repeated receipt IDs are flagged. These observations cannot prove completeness or establish a breach.
 
 ## Scope
 

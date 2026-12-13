@@ -170,7 +170,12 @@ const confirmedHead = [
 // not listed: every non-canonical encoding names a small-order or mixed-order point, which the order checks refuse.
 const endorsementControls = [
   ["effect_amount_only", "effects.ts", "${reference(r)}", '${events.find(e => e.seq === r.seq)?.action.amount}'],
-  ["payer_unmatched", "effects.ts", "entry === undefined || !pending.delete(entry)", "entry !== undefined && !pending.delete(entry)"],
+  ["payer_unmatched", "effects.ts", "entry === undefined || !corresponds", "entry !== undefined && !corresponds"],
+  ["payer_amount", "effects.ts", "action.amount === effect.amount &&", ""],
+  ["payer_asset", "effects.ts", "action.asset === effect.asset &&", ""],
+  ["payer_payee", "effects.ts", "action.counterparty === effect.payTo", "true"],
+  ["effect_before_approval", "effects.ts", " || effect.timestamp < approval.enforcedAt", ""],
+  ["payment_tool", "effects.ts", 'return action.kind === "egress";', "return true;"],
   ["effect_same_key", "effects.ts", "if (operatorKey === observerKey)", "if (false)"],
   ["S01_torsion_component_accepted", "checkpoint.ts", "if (point.isSmallOrder() || !point.isTorsionFree())", "if (point.isSmallOrder())"],
   ["S02_small_order_accepted", "checkpoint.ts", "if (point.isSmallOrder() || !point.isTorsionFree())", "if (!point.isTorsionFree())"],

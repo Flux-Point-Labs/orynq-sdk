@@ -105,7 +105,7 @@ export {
 export type { GuardHistory, GuardLogHead } from "./log.js";
 export { GuardConfigError, MandateGuard } from "./guard.js";
 export type { GuardConfig, GuardEventSink } from "./guard.js";
-export { payerEffectInvoice, readPayerEffect, reconcileConductEffects, type ConductEffect, type EffectObservation } from "./effects.js";
+export { payerEffectInvoice, readPayerEffect, reconcileConductEffects, type ConductEffect, type EffectObservation, type PayerSettlement } from "./effects.js";
 export type { DenialReason, GuardDecision } from "./verdict.js";
 
 export {
