@@ -40,8 +40,8 @@ test('the wallet prover shares an Effect runtime that satisfies its platform pee
     `${manifest.name}@${manifest.version} requires effect ${manifest.peerDependencies.effect}, resolved ${resolvedVersion}`);
 });
 
-test('every locked Vite release includes the launch-editor security fix', () => {
-  assertLockedFloor('vite', '8.3.3', 'GHSA-587h-7wmj-h5pm');
+test('every locked Vite release meets the security floor', () => {
+  assertLockedFloor('vite', '8.3.7', 'GHSA-p4f5-76q4-ffq7');
 });
 
 test('locked Zod releases include the constrained-collection size gate', () => {
