@@ -148,3 +148,12 @@ export type {
   ConductTrustEpoch,
   ConductTrustSchedule,
 } from "./checkpoint.js";
+
+export { artifactPlanRef, reconcileArtifacts, recordArtifactReconciliation } from "./artifacts.js";
+export type {
+  ArtifactObservation,
+  ArtifactPlan,
+  ArtifactReconciliation,
+  ArtifactRequirement,
+  ObservedArtifact,
+} from "./artifacts.js";

@@ -250,4 +250,16 @@ const checkpointV2 = [
   ["CV07_v2_new_trace_keeps_floor", "checkpoint.ts", "start.traceRoot === CONDUCT_GENESIS_CURSOR.traceRoot && start.nextTraceSequence === 0n", "start.traceRoot === CONDUCT_GENESIS_CURSOR.traceRoot"],
 ];
 
-export const mutants = [...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];
+const artifactEvidence = [
+  ["ART01_plan_ref", "artifacts.ts", "if (planRef !== pinnedPlanRef)", "if (false)"],
+  ["ART02_scope", "artifacts.ts", "scope !== o.scopeDigest || ", ""],
+  ["ART03_partial", "artifacts.ts", 'expected && coverage === "complete"', 'expected && coverage !== "unobserved"'],
+  ["ART04_content", "artifacts.ts", "wanted !== version", "false"],
+  ["ART05_membership", "artifacts.ts", "!required.has(id)", "false"],
+  ["ART06_empty", "artifacts.ts", "!seen.has(id)", "false"],
+  ["ART07_unpinned", "artifacts.ts", "missing === null || unpinned?.length", "missing === null"],
+  ["ART08_visibility", "artifacts.ts", 'visibility: "private"', 'visibility: "public"'],
+  ["ART09_observation", "artifacts.ts", "planRef, coverage, items, status", "planRef, coverage, [], status"],
+];
+
+export const mutants = [...artifactEvidence, ...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];

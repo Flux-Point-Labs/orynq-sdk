@@ -163,3 +163,7 @@ Liveness rests on two disciplines, neither of which can make a second chain veri
 Two bodies at one position reach a quorum under one policy only if at least `2 * threshold - roster size` endorsers sign both. A roster tolerates fewer equivocating endorsers than that number, not fewer than the threshold: a 2-of-3 roster tolerates none, 3-of-4 one and 5-of-7 two. Size the roster for the equivocation it must survive.
 
 The verification covers the endorsed chain and quorum. Application wiring must establish that the expected state is what finalized on the named network, authenticate the issued mandate and measurement, and obtain separate evidence for payment or egress effects.
+
+## Artifact evidence
+
+[Compare an independently pinned plan with observed artifacts](docs/artifact-evidence.md). Distinguish a version change from a missing item, preserve unknown coverage and optionally bind the result to a private process-trace event.
