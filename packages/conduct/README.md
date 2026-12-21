@@ -167,3 +167,5 @@ The verification covers the endorsed chain and quorum. Application wiring must e
 ## Artifact evidence
 
 [Compare an independently pinned plan with observed artifacts](docs/artifact-evidence.md). Distinguish a version change from a missing item, preserve unknown coverage and optionally bind the result to a private process-trace event.
+
+[Verify a signed artifact review offline](docs/artifact-review.md). Report the comparison and review separately. A reviewer can sign a discrepancy, and an exact match can lack a verified review.

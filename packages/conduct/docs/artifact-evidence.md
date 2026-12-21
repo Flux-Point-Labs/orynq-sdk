@@ -57,3 +57,5 @@ Call `recordArtifactReconciliation(run, spanId, plan, observation, pinned)` to p
 To record an actual authorized review, use the process-trace package's `addGovernanceAttestation` with a role appropriate to this decision, policyRef set to the planRef, decisionRef set to the exact result reference and explicit private visibility. Verify the bundle, then require a verified, authorized attestation for the intended role, scheme, trusted identity, run and both exact references. Verify freshness and applicable policy separately. A valid bundle alone may contain no approvals. A new version needs a new review. See the governance integration test for a complete synthetic round trip.
 
 The check establishes agreement with caller-supplied inputs. It cannot establish source authenticity, file semantics, authority, actual delivery, settlement or network certification. Repeating an identical observation in the same scope yields the same reference. Use distinct scope revisions when those checks must be distinguishable.
+
+See [Verifying a signed artifact comparison](artifact-review.md) for the offline verification API and trust requirements.

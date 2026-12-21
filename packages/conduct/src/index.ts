@@ -157,3 +157,5 @@ export type {
   ArtifactRequirement,
   ObservedArtifact,
 } from "./artifacts.js";
+export { verifyArtifactReview } from "./artifact-review.js";
+export type { ArtifactReviewResult, ArtifactReviewTrust } from "./artifact-review.js";
