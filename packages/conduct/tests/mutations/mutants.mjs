@@ -262,4 +262,17 @@ const artifactEvidence = [
   ["ART09_observation", "artifacts.ts", "planRef, coverage, items, status", "planRef, coverage, [], status"],
 ];
 
-export const mutants = [...artifactEvidence, ...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];
+const artifactReview = [
+  ["REV01_run", "artifact-review.ts", "run.id !== policy.runId || ", ""],
+  ["REV02_root", "artifact-review.ts", " || copy.rootHash !== policy.rootHash", ""],
+  ["REV03_integrity", "artifact-review.ts", "!(await verifyBundle(copy)).valid", "false"],
+  ["REV04_signature", "artifact-review.ts", "s.verified && s.authorized", "s.authorized"],
+  ["REV05_policy", "artifact-review.ts", "s.policyRef === result.planRef && ", ""],
+  ["REV06_decision", "artifact-review.ts", "s.decisionRef === result.decisionRef", "true"],
+  ["REV07_order", "artifact-review.ts", "event.seq > seq && ", ""],
+  ["REV08_window", "artifact-review.ts", "event.signedAt < policy.notAfter", "event.signedAt <= policy.notAfter"],
+  ["REV09_status", "artifact-review.ts", "last.data.status !== result.status ||", "false ||"],
+  ["REV10_version", "artifact-review.ts", "event.seq > last.seq", "event.seq < last.seq"],
+];
+
+export const mutants = [...artifactReview, ...artifactEvidence, ...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];
