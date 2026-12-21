@@ -63,3 +63,14 @@ The verifier recomputes the finding and checks the bundle. The last comparison f
 The signature covers the run ID, role, plan and decision references and declared signing time. The pinned trace establishes recording order. The signer supplies the time. Independently confirm trusted time, revocation status and reviewer independence when required. Repeating the same observation within the same scope yields the same decision reference. Assign a fresh scope or run ID whenever a review must apply to one distinct occurrence.
 
 These checks grant no permission to release files. They cannot establish the truth of a source, the completeness of the original plan, delivery or network certification. See the [round-trip tests](../tests/artifact-review.test.ts) for both supported schemes.
+
+## Wording for reports
+
+| Comparison | Review | Suggested description |
+| --- | --- | --- |
+| `matched` | Verified | The observed files match the plan. The expected reviewer signed this finding. |
+| `mismatch` | Verified | The reviewer signed a discrepancy. The discrepancy remains open until resolved separately. |
+| `incomplete` | Verified | The reviewer signed a finding of insufficient evidence. |
+| Any | Unverified | No review meeting the supplied requirements could be confirmed. |
+
+Use “unsigned” only when separate evidence establishes that the relevant record contains no signature. A signature may exist outside the specified role or time window. The same distinction applies to a revised file whose earlier version was signed.
