@@ -1,5 +1,57 @@
 # @fluxpointstudios/poi-sdk-midnight-prover
 
+## 0.6.0
+
+### Minor Changes
+
+- 5f5834a: A trust epoch now pins the Midnight network its mandates' checkpoints name: `ConductTrustEpoch` gains a required `network`, and a schedule epoch without one is refused. `verifyConductCheckpoint`, `verifyConductCheckpointChain` and `conductCheckpointFollows` require one network per chain, the epoch's, and `endorseReplayCheckpoint` refuses a checkpoint whose network is not the one its current epoch pins. Add `network` to every pinned schedule epoch. An epoch that served mandates on two networks, and an ended chain pinned before this field whose links mix networks, now fail closed: only the current (last) epoch of a schedule takes new checkpoints, so keep one schedule per network. Mandates on the other network either move to a new schedule whose epoch pins the old quorum policy and that network, which keeps their endorsed chains verifying, or are reissued under a new policy. A mandate whose epoch had already ended keeps its `ended` tip in the new schedule, with a current epoch of a new policy after it: only a roster that is still current is re-pinned as current, since a retired roster pinned as current could endorse new links again. A chain whose links mix networks verifies under no schedule.
+
+  A checkpoint key or signature nonce that is not a canonical point encoding is now refused with a `TypeError`, like a small-order or mixed-order one, instead of the decoder's plain `Error`. Tests pin the eight small-order points, every non-canonical spelling, keys with a torsion component, the identity-key signature with R the identity and S = 0, and S at or above the group order, as roster keys, operator keys and signature nonces.
+
+- 15477e0: `./conduct-replay` now exports what a conduct replay checkpoint is built from, so no caller needs the package's tests:
+
+  - `checkKeyedBuild(dir)` refuses a keyed replay build unless its circuits are exactly the replay circuits `circuits/conduct/pins.json` pins, each one's ZKIR and binary IR have their pinned sha256, and its generated contract code (`contract/index.js`, `compiler/contract-info.json`) matches its pins. It does not check keys; an endorser pins their digest.
+  - `loadKeyedReplay(dir)` reads the build once, runs those checks on the bytes it read, and returns the contract imported from exactly those bytes, with each circuit's key material. It now takes only the keyed build's directory: the pins and the pinned build are no longer arguments. `keyedBuild` turns the result into the `ReplayBuild` that `replayDeployState` deploys.
+  - `replayDeploy` and `replayCall` build the unproven ledger 9 deploy and step call, `replayLedger` reads a replay's ledger, and `genesisCheckpoint` gives a mandate's first checkpoint.
+  - `stepOpeningOf` opens a traced guard event as a replay step, and `stepWitnessFunctions` serves its witnesses.
+
+  `circuits/conduct/pins.json` now also pins the replay unit's binary IR and generated contract code, which `build:conduct --check` reproduces. The conduct-v1 README keys the replay into `conduct-keyed/replay`, outside `conduct-managed`, whose source maps the conduct suite reads.
+
+- 4c57bb2: The conduct v2 replay generation, `orynq:conduct-replay:v2` (`onchain/conduct-v2`, pinned unit `replay2`). It replays every `steps2` class, payment denials and egress denials included, after `m2_step`, a v2 mandate opening that discloses C2 and K2 from the mandate's bytes and seals K2 under the C2 the checkpoint names. A checkpoint's targets are committed by a hash chain, so it holds any number of events at one hash per step. A step must continue the guard log sequence and the lowercase-hex rolling root, reach the next sealed target, open the previous step's state commitment, open the zero state at a chain's first step without revealing the salt, and hold its private guard clock under a public bound that the block time has passed. Every successor is a checked uint64 cast.
+
+  `./conduct-replay` adds `replayDeployStateV2`, `genesisCheckpointV2`, `genesisCursorV2`, `newReplaySalt` (from the CSPRNG), `mandateOpeningV2Of`, `stepOutcomeV2` and `replayStepV2` (typed outcomes: `proved`, `deny(code)`, `unprovable(non-membership)` and `unavailable`), and `replayCircuitCall`. `checkKeyedBuild` and `loadKeyedReplay` take the replay unit. `endorseReplayCheckpoint` dispatches by the checkpoint's generation: a v2 checkpoint needs the endorser's `verifierKeysDigestV2` pin and is never checked against v1 keys. The installer pins the k = 18 parameters (`bls_midnight_2p18`), and `measure.mjs` keys and proves up to k = 18. v1 circuits, pins and endorsements are unchanged.
+
+- c90c611: Conduct circuits gain a `steps2` unit: step circuits for `orynq.conduct.guard.v2` events, one class per verdict code that needs no non-membership (0, 1, 2, 3 and 4 for payments; 0, 1, 2 and 6 for egress). They open the event from `circuits/conduct/templates/guard-event-v2.json`, where every decimal has 20 digits and the asset and party are 64-hex digests, and recompute the v2 action digest from the event's own values. Membership walks the v2 allowlist tree: the v1 tree over each member's leaf wrapped as SHA-256(pad32(`orynq:conduct:allowlist-leaf:v2`) ‖ leaf), which the step computes from the event's party, and an empty list's zero root holds no member. A step discloses only the rolling roots, the v2 atoms commitment K2 (over the domain-separated v2 asset digest), the verdict, the guard and trace sequences, and two salted state commitments. The window index, the window spend, the last action time and the last guard clock stay private: the step opens the state it reads, applies the replay's rules (no clock or window moves back, the spend restarts in a new window and grows only by an allowed payment, a sum past 2^64 is over the cap) and discloses the state it writes.
+
+  `template.mjs` adds `allowlistLeafV2`, `allowlistPathV2`, `allowlistRootV2`, `TEMPLATE_V2`, `classifyV2`, `renderV2`, `stepClassV2`, `stepActionDigestV2`, `stateCommitmentV2`, `stepOpeningV2` and `emitSteps2`, and `expandKinds` takes an optional template. `./conduct-replay` exports `stepOpeningV2Of`, which opens a traced v2 guard event under the state its run held, with the atoms of a v2 mandate (`StepWorldV2`): K2's roots are the mandate's own v2 roots, and a world whose lists do not hash to them is refused. `compile-conduct.mjs` builds and pins the new unit, every class at k = 17, and `measure.mjs` keys, proves and natively verifies it. v1 circuits, pins and statements are unchanged.
+
+### Patch Changes
+
+- c6086cc: The conduct mutant registry (`circuits/conduct/mutants.json`, shipped with the
+  tests under `tests/conduct`) gains a mutant for every check of the v1 replay
+  contract that had none: the checkpoint size, the completion latch, the guard
+  sequence, the mandate, the predecessor root opening, the target root and the
+  prior spend, plus the window reset and the approval-only charge in both
+  directions. The suite finds the contract's checks from its compiled JS and
+  requires a mutant over each. Every mutant is killed in JS, where a mutant that
+  accepts the same step but writes another ledger counts as killed. Each mutant of
+  the `advance` circuits is also killed at ZKIR by its own constraints on its own
+  transcript, from the state the contract's JS reaches. A refused step must be
+  accepted; an accepted step must be refused or write another ledger. A registered
+  equivalent mutant, which only reshapes the transcript, must survive every case.
+  `pins.json` carries the new hash of `mutants.json`. The replay contract, the
+  circuits and their pinned ZKIR are unchanged.
+- 960da44: The native verifier requires and pins `serde_json` 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659), so an unlocked build cannot resolve an affected release, and pins `serde`, `serde_core` and `serde_derive` 1.0.230 (1.0.229 is yanked).
+- Updated dependencies [da13b7f]
+- Updated dependencies [2258ac1]
+- Updated dependencies [5f5834a]
+- Updated dependencies [8aa3d06]
+- Updated dependencies [fe922c1]
+- Updated dependencies [9205130]
+- Updated dependencies [f5340a5]
+- Updated dependencies [ea71bdd]
+  - @fluxpointstudios/orynq-sdk-conduct@0.2.0
+
 ## 0.5.0
 
 ### Minor Changes
