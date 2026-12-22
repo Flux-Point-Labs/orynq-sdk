@@ -159,3 +159,15 @@ export type {
 } from "./artifacts.js";
 export { verifyArtifactReview } from "./artifact-review.js";
 export type { ArtifactReviewResult, ArtifactReviewTrust } from "./artifact-review.js";
+
+export { restrictionCommitment, restrictionPolicyCommitment, statementDigest } from "./restriction-model.js";
+export type {
+  Restriction, RestrictionBasis, RestrictionEffect, RestrictionPolicy, RestrictionScope, RestrictionSubject,
+} from "./restriction-model.js";
+export { MemoryRulingLog, readRulings } from "./rulings.js";
+export type { PrincipalRuling, RulingReader } from "./rulings.js";
+export { RestrictionGuard, restrictionTraceSink } from "./restrictions.js";
+export type {
+  HarmCheck, RestrictionClaim, RestrictionDecision, RestrictionEnforcement,
+  RestrictionEvent, RestrictionGuardConfig, RestrictionReason, RestrictionWork,
+} from "./restrictions.js";

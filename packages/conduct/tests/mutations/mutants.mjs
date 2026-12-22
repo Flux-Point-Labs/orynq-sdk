@@ -275,4 +275,26 @@ const artifactReview = [
   ["REV10_version", "artifact-review.ts", "event.seq > last.seq", "event.seq < last.seq"],
 ];
 
-export const mutants = [...artifactReview, ...artifactEvidence, ...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];
+const restrictions = [
+  ["RST01_mandate", "restrictions.ts", "return { held: false, decisions, mandate };", "return { held: false, decisions, mandate: { allowed: true } };"],
+  ["RST02_egress", "restrictions.ts", "const mandate = await this.config.guard.enforceAsync(copy);", 'const mandate = copy.kind === "egress" ? { allowed: true } : await this.config.guard.enforceAsync(copy);'],
+  ["RST03_enforcement", "restrictions.ts", "await this.config.guard.enforceAsync(copy)", "this.config.guard.evaluate(copy)"],
+  ["RST04_any", "restrictions.ts", "if (decisions.some(d => d.binding))", "if (decisions.every(d => d.binding))"],
+  ["RST05_scope", "restrictions.ts", "!isSubset(scope, source.scope)", "false"],
+  ["RST06_words", "restrictions.ts", "source.wordsDigest !== basis.wordsDigest", "false"],
+  ["RST07_expiry", "restrictions.ts", "now >= r.notAfter", "now > r.notAfter"],
+  ["RST08_harm", "restrictions.ts", "!this.config.policy.harms.includes(harmId)", "false"],
+  ["RST09_evidence", "restrictions.ts", "this.config.verifyHarm?.(check) === true", "true"],
+  ["RST10_lift", "restrictions.ts", "log.superseded.has(basis.statementId)", "false"],
+  ["RST11_settle", "restrictions.ts", "log.settled.some(s => covers(s, work.subject))", "false"],
+  ["RST12_provenance", "restrictions.ts", "id = readId(cites);", "break;"],
+  ["RST13_head", "rulings.ts", "state.head !== reader.currentHead()", "false"],
+  ["RST14_live", "restrictions.ts", "log.head === rulings.currentHead()", "true"],
+  ["RST15_hold_time", "restrictions.ts", "elapsed(now, heldSince ?? now).toString()", '"0"'],
+  ["RST16_idle", "restrictions.ts", "idle < threshold", "idle <= threshold"],
+  ["RST17_unverified", "restrictions.ts", 'if (!basis) return ignore("RESTRICTION_UNSOURCED");', "if (!basis) return binding;"],
+  ["RST19_expiry_readback", "restrictions.ts", "at >= r.notAfter", "false"],
+  ["RST18_subject", "restrictions.ts", "scope && !covers(scope, work.subject)", "false"],
+];
+
+export const mutants = [...restrictions, ...artifactReview, ...artifactEvidence, ...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];
