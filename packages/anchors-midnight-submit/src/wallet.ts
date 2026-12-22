@@ -3,17 +3,17 @@ import { existsSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type * as L8 from "@midnightntwrk/ledger-v8";
 import * as L9 from "@midnightntwrk/ledger-v9";
-import { InMemoryTransactionHistoryStorage, ProtocolVersion, WalletTransaction, type FinalizedTx } from "@midnightntwrk/wallet-sdk-abstractions";
+import { InMemoryTransactionHistoryStorage, ProtocolVersion, SnapshotFormat, SnapshotRouting, WalletTransaction, type FinalizedTx } from "@midnightntwrk/wallet-sdk-abstractions";
 import { DustAddress, MidnightBech32m } from "@midnightntwrk/wallet-sdk-address-format";
 import { Lifecycle, type TransactionLifecycleService } from "@midnightntwrk/wallet-sdk-capabilities";
 import { makeIndexerChainVersionProbe } from "@midnightntwrk/wallet-sdk-capabilities/chainVersion";
 import { CustomForkingDustWallet, dustVariantConfigurations, type DefaultDustConfiguration, type DustWalletClass } from "@midnightntwrk/wallet-sdk-dust-wallet";
 import { V1Builder } from "@midnightntwrk/wallet-sdk-dust-wallet/v1";
-import { CoinsAndBalances, SyncService as DustSync, V2Builder } from "@midnightntwrk/wallet-sdk-dust-wallet/v2";
+import { CoinsAndBalances, SyncService as DustSyncService, V2Builder } from "@midnightntwrk/wallet-sdk-dust-wallet/v2";
 import { WalletEntrySchema, WalletFacade, mergeWalletEntries, type BalancingRecipe, type DefaultConfiguration, type FacadeState, type LifecycleTx } from "@midnightntwrk/wallet-sdk-facade";
 import { ShieldedWallet } from "@midnightntwrk/wallet-sdk-shielded";
 import { PublicKey, UnshieldedWallet } from "@midnightntwrk/wallet-sdk-unshielded-wallet";
-import { Either } from "effect";
+import { Either, Option } from "effect";
 import { Observable, filter, firstValueFrom, map, of, take, takeUntil, timeout } from "rxjs";
 import { TTL_MARGIN_MILLIS, openJournal, type JournalRow } from "@fluxpointstudios/orynq-sdk-anchors-midnight/journal";
 import { decodeTransaction, readPrivateFile, writePrivateFile, type FinalTransaction, type MidnightNetwork, type MidnightSource, type SourceEndpoints } from "@fluxpointstudios/orynq-sdk-anchors-midnight";
@@ -90,7 +90,7 @@ function operatorDustWallet(configuration: DefaultDustConfiguration, dustSync: D
   const { v1, v2, migration } = dustVariantConfigurations(configuration);
   const projections = dustSync === "projections";
   const ledger9 = projections
-    ? new V2Builder().withDefaults().withSync(DustSync.makeEventLessSyncService, DustSync.makeEventLessSyncCapability).withStartAuxDefaults()
+    ? new V2Builder().withDefaults().withSync(DustSyncService.makeEventLessSyncService, DustSyncService.makeEventLessSyncCapability).withStartAuxDefaults()
     : new V2Builder().withDefaults();
   const chainVersionProbe = projections ? headChainVersionProbe(configuration.indexerClientConnection.indexerHttpUrl) : makeIndexerChainVersionProbe(configuration);
   return CustomForkingDustWallet(
@@ -406,6 +406,14 @@ export async function openWallet(options: WalletOptions): Promise<OperatorWallet
     if (aside) console.error(`${options.stateFile} was saved by wallet-sdk 1.x and moved to ${aside}; the ${network} wallet syncs from genesis`);
   }
   const saved = options.stateFile ? readWalletState(options.stateFile, network, addresses, endpoints.indexer) : null;
+  if (saved && options.dustSync === "projections") {
+    // Restore routes by writer as well as version. A v1 wallet may already have seen the fork
+    // before handing its state to v2, and older snapshots may only name the protocol version.
+    const { protocolVersion, writer } = SnapshotRouting.readEnvelope(saved.dust);
+    if (Option.isNone(protocolVersion) || protocolVersion.value < MIDNIGHT_FORKS.v9 || Option.getOrNull(writer) === SnapshotFormat.V1_SNAPSHOT_WRITER) {
+      throw new Error(`${options.stateFile}: sync by projections requires a ledger 9 DUST snapshot`);
+    }
+  }
   // Each sub-wallet's class, which reads back the states that sub-wallet serializes.
   const readers = {} as Record<keyof WalletSnapshot, StateReader>;
   // The sub-wallet `part`, of class `Wallet`: restored from the saved state, refusing a state it
