@@ -1,5 +1,32 @@
 # @fluxpointstudios/orynq-sdk-conduct
 
+## 0.2.0
+
+### Minor Changes
+
+- da13b7f: Add artifact plan references, version-aware reconciliation and private process-trace recording. Partial observations keep missing items unknown while preserving observed discrepancies.
+- 2258ac1: Add offline verification of a private review of the latest artifact comparison for a pinned plan. Return signature verification and the comparison result separately.
+- 5f5834a: A trust epoch now pins the Midnight network its mandates' checkpoints name: `ConductTrustEpoch` gains a required `network`, and a schedule epoch without one is refused. `verifyConductCheckpoint`, `verifyConductCheckpointChain` and `conductCheckpointFollows` require one network per chain, the epoch's, and `endorseReplayCheckpoint` refuses a checkpoint whose network is not the one its current epoch pins. Add `network` to every pinned schedule epoch. An epoch that served mandates on two networks, and an ended chain pinned before this field whose links mix networks, now fail closed: only the current (last) epoch of a schedule takes new checkpoints, so keep one schedule per network. Mandates on the other network either move to a new schedule whose epoch pins the old quorum policy and that network, which keeps their endorsed chains verifying, or are reissued under a new policy. A mandate whose epoch had already ended keeps its `ended` tip in the new schedule, with a current epoch of a new policy after it: only a roster that is still current is re-pinned as current, since a retired roster pinned as current could endorse new links again. A chain whose links mix networks verifies under no schedule.
+
+  A checkpoint key or signature nonce that is not a canonical point encoding is now refused with a `TypeError`, like a small-order or mixed-order one, instead of the decoder's plain `Error`. Tests pin the eight small-order points, every non-canonical spelling, keys with a torsion component, the identity-key signature with R the identity and S = 0, and S at or above the group order, as roster keys, operator keys and signature nonces.
+
+- 8aa3d06: `MandateGuard` takes an optional `eventVersion: 2`, which writes `orynq.conduct.guard.v2` events: every decimal at 20 digits, the asset as `assetDigestHex(asset)` (domain `orynq:conduct:asset:v1|`), the counterparty or destination as its allowlist leaf, and a fixed-width action digest, `actionDigestV2Hex` (domain `orynq:conduct:guard:action:v2`). `docs/guard-event-v2.cddl` specifies the encoding. A guard writes v1 unless it names 2, and v1 bytes are unchanged.
+
+  Each type string binds one encoding: an event of a v2 type carrying a v1 action digest, or the reverse, is refused, and a guard restores only from a history of its own version. `processTraceSink` rejects a v2 event recorded after any event other than the same mandate's previous v2 guard event, so a v2 guard run is one process trace of that mandate's guard events alone. New exports: `GUARD_EVENT_V2_CUSTOM_KIND`, `ASSET_DIGEST_DOMAIN`, `ACTION_DIGEST_V2_DOMAIN`, `assetDigestHex`, `actionDigestV2Hex` and the `GuardEventVersion` type.
+
+- 9205130: Mandate v2: `MandateV2` adds `counterpartyAllowlistRootV2` and `egressAllowlistRootV2` to a v1 mandate, the roots of its v2 allowlist trees (`buildAllowlistRootV2`, over each member's leaf wrapped by `allowlistLeafV2` under `orynq:conduct:allowlist-leaf:v2`). `issueMandateV2` computes them from the lists the v1 roots commit and refuses other lists; `checkMandateV2Lists` and `validateMandateV2` check a v2 mandate; `mandateCommitmentV2` is its commitment under `orynq:conduct:mandate:v2|`, over the v1 CBOR and both v2 roots. v1 mandates, their CBOR and their commitment are unchanged.
+- f5340a5: Conduct v2 replay support. `mandateAtomsCommitmentV2` is K2, the v2 atoms commitment: SHA-256 over `orynq:conduct:mandate-atoms:v2` zero-padded to 32 bytes, C, the validity window, the asset's domain-separated v2 digest, the cap and window, the egress mode and both v2 roots, with Python known answers. The README and the `MandateV2` and `validateMandateV2` comments state that an issuer-authenticated C2, never C, identifies a v2 mandate, and the mandate v2 known answers are regenerated from honest mandates whose v1 roots are their lists' roots.
+
+  Checkpoints gain a second generation: `ConductCheckpointV2` carries `generation: CONDUCT_REPLAY_V2` (`orynq:conduct-replay:v2`), its mandate's C2 and v2 cursors (`ConductReplayCursorV2`: rolling root, guard and trace sequence, and the run's salted state commitment). Its root, body digest and endorsement digest use their own v2 domains, with Python known answers. A v2 checkpoint follows only a v2 predecessor, at its end cursor or at a new dedicated trace with the guard sequence and state carried over. Every checkpoint function takes either generation (`ConductCheckpoint`); v1 checkpoints, their bytes and their digests are unchanged.
+
+- ea71bdd: Add a host-side restriction guard with principal rulings, action-specific harm evidence, private decision traces and idle-work reporting. Existing mandate enforcement remains authoritative.
+
+### Patch Changes
+
+- fe922c1: `toProcessTraceEvent` and `processTraceSink` copy a guard event once and derive its custom type, data and trace check from that copy.
+
+  For a v2 event, `processTraceSink` now checks the dedicated trace before appending. The trace must be empty, or end with the v2 guard event it recorded for the same mandate at the previous guard sequence; otherwise the event is rejected and the trace is unchanged. An event appended by anything else ends the run for v2 events, and a retry is refused too. Tests now pin the v2 denial shape: a v2 denial's reason and rule are checked, and a v2 action carrying either is refused.
+
 ## 0.1.1
 
 ### Patch Changes
