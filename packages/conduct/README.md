@@ -169,3 +169,60 @@ The verification covers the endorsed chain and quorum. Application wiring must e
 [Compare an independently pinned plan with observed artifacts](docs/artifact-evidence.md). Distinguish a version change from a missing item, preserve unknown coverage and optionally bind the result to a private process-trace event.
 
 [Verify a signed artifact review offline](docs/artifact-review.md). Report the comparison and review separately. A reviewer can sign a discrepancy, and an exact match can lack a verified review.
+
+## Check a restriction before honoring it
+
+A proposal to hold, refuse, delay, impose a quota or require approval needs a live principal ruling or verified evidence of a listed harm. Put this check in the **host** that controls dispatch. Keep the ruling writer, policy pin, source records, clock and evidence checks outside agent control. A nonbinding result removes only that proposal. Every action still needs its usual authorization.
+
+This example continues the first example above. It simulates a host-only channel in memory. Use a separate private trace for restriction events so the mandate replay log stays unchanged.
+
+```ts
+import {
+  actionDigestHex, MemoryRulingLog, RestrictionGuard, restrictionPolicyCommitment,
+  restrictionTraceSink, statementDigest, type Restriction,
+} from "@fluxpointstudios/orynq-sdk-conduct";
+
+// Provision once through the principal's channel. Persist the approved policy reference separately.
+const policy = { mandateCommitment: guard.mandateCommitment, logId: "operations", harms: [] };
+const policyRef = restrictionPolicyCommitment(policy);
+const writer = new MemoryRulingLog(mandate.principalDid, policy.logId);
+const audit = await createTrace({ agentId: mandate.agentDid });
+const auditSpan = addSpan(audit, { name: "restriction checks" });
+const record = restrictionTraceSink(audit, auditSpan.id);
+const host = new RestrictionGuard({
+  guard, policy, policyRef, now: () => clock,
+  rulings: { read: () => writer.read(), currentHead: () => writer.currentHead() },
+  async onEvent(event) {
+    await record(event);
+    if (event.notifyPrincipal) console.log("Notify the principal", event.type); // Route privately in production.
+  },
+});
+
+const subject = { action: "payment", target: "supplier", lane: "purchasing" };
+const action = { kind: "payment", counterparty: subject.target, asset: "lovelace",
+  amount: 6_000_000n, timestamp: clock } as const;
+const work = { subject, actionDigest: actionDigestHex(action) };
+const terms = { restrictionId: "review-1", effect: "hold", scope: [subject], notAfter: clock + 60n } as const;
+const proposal: Restriction = { ...terms, authorDid: mandate.agentDid, basis: null };
+console.log(await host.evaluateRestriction(proposal, work)); // RESTRICTION_UNSOURCED
+
+// Only the authenticated principal channel can append. Retain the exact original text privately.
+const statement = { statementId: "p1", wordsDigest: statementDigest("Hold this supplier payment for one minute.") };
+writer.append({ kind: "grant", ...terms, ...statement });
+const sourced: Restriction = { ...proposal, basis: { kind: "principal", ...statement } };
+console.log(await host.evaluateRestriction(sourced, work)); // binding
+writer.append({ kind: "lift", statementId: "p2", replaces: "p1", wordsDigest: statementDigest("Lift review-1.") });
+console.log(await host.evaluateRestriction(sourced, work)); // RESTRICTION_SUPERSEDED
+
+// The scheduler checks outstanding, actionable work even when the agent reports no restriction.
+const idleSince = clock - 300n; // From the host's progress ledger.
+console.log("idle violation", await host.checkIdle(work, idleSince, 300n, []));
+
+// Use this in place of a direct guard.enforceAsync call. Do not charge the action a second time.
+const result = await host.enforceAsync(action, subject.lane, [{ restriction: sourced, heldSince: clock - 10n }]);
+if (result.held) console.log("Held by a binding restriction");
+else if (!result.mandate.allowed) console.log(result.mandate.reason); // The earlier payment already consumed budget.
+else console.log("Mandate passed"); // Continue through the remaining host controls.
+```
+
+For work outside the mandate action types, use `evaluateRestriction` with a stable business subject and the digest of the exact operation. Keep the normal host checks for that work. See [ruling storage, evidence and decision reasons](docs/restrictions.md) for restart and production integration.
