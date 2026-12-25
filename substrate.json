@@ -92,6 +92,22 @@
       "status": "experimental"
     },
     {
+      "id": "conduct-fact-check",
+      "name": "Conduct fact check",
+      "desc": "Checks an instruction against pinned facts before MandateGuard decides, in one call. A principal-approved fact policy (names the mandate commitment; its own commitment, orynq:conduct:fact-policy:v1 with Python known answers, is pinned by the host) lists per action type the facts to compare: value name, source, comparison (text, date, uint64 integer, SHA-256 digest; identical or not, nothing normalized), greatest read age, and whether unknown blocks. Each fact is match, mismatch or unknown; a missing, stale, future, malformed, misattributed or failed read is unknown; a mismatch always refuses; an undeclared action type is refused. Values are taken once before any reader runs, a fact named like a field of the mandate action is read from that action, ages are judged again after every write, and the caller gets back exactly the checked action and values. Refused facts charge no budget, and facts never allow what the mandate denies. Private orynq.conduct.facts.v1 events hold names, results and HMACs under a host key, no values. Checks declared facts only; the host keeps the policy, readers, record ids, clock and key out of the agent's reach.",
+      "kind": "toolkit",
+      "paths": [
+        "packages/conduct/src/fact-model.ts",
+        "packages/conduct/src/facts.ts",
+        "packages/conduct/docs/facts.md"
+      ],
+      "consumes": [
+        "conduct-guard",
+        "process-trace"
+      ],
+      "status": "experimental"
+    },
+    {
       "id": "process-trace",
       "name": "Process trace",
       "desc": "Cryptographic process-trace library: schemas, hashing, v1 Merkle trees and synchronous inclusion proofs, bundles whose span and event IDs are unique and whose public view and top-level model-manifest copies must equal the committed run's (redacted hashes in any order, so every locale's and release's bundles verify), and selective disclosure that reads its input once, recomputes event and span hashes, returns only committed fields, binds full entries to any caller-authenticated leaf hash for their span ID, and verifies membership entries only against caller-authenticated leaf hashes and leaf count passed as own option properties. Concurrent addEvent calls on one run append one at a time, so the rolling hash chains every event, and verifyRollingHash requires seqs 0 to n - 1.",

@@ -1,0 +1,184 @@
+{
+ "policies": [
+  {
+   "name": "one fact",
+   "policy": {
+    "mandateCommitment": "abababababababababababababababababababababababababababababababab",
+    "actions": [
+     {
+      "actionType": "send-document",
+      "facts": [
+       {
+        "name": "recipient",
+        "source": "account",
+        "comparison": "text",
+        "maxAgeSeconds": "60",
+        "unknownBlocks": true
+       }
+      ]
+     }
+    ]
+   },
+   "canonical": "[\"orynq:conduct:fact-policy:v1\",{\"actions\":[{\"actionType\":\"send-document\",\"facts\":[{\"comparison\":\"text\",\"maxAgeSeconds\":\"60\",\"name\":\"recipient\",\"source\":\"account\",\"unknownBlocks\":true}]}],\"mandateCommitment\":\"abababababababababababababababababababababababababababababababab\"}]",
+   "commitment": "b939101cfecaa2f0c2e6b5e661b902be692fb9c7dd06eea6e2746ce45e4d57c2"
+  },
+  {
+   "name": "every comparison and the age bounds",
+   "policy": {
+    "mandateCommitment": "abababababababababababababababababababababababababababababababab",
+    "actions": [
+     {
+      "actionType": "send-document",
+      "facts": [
+       {
+        "name": "recipient",
+        "source": "account",
+        "comparison": "text",
+        "maxAgeSeconds": "0",
+        "unknownBlocks": true
+       },
+       {
+        "name": "documentDate",
+        "source": "document",
+        "comparison": "date",
+        "maxAgeSeconds": "60",
+        "unknownBlocks": true
+       },
+       {
+        "name": "pages",
+        "source": "document",
+        "comparison": "integer",
+        "maxAgeSeconds": "3600",
+        "unknownBlocks": false
+       },
+       {
+        "name": "contentDigest",
+        "source": "document",
+        "comparison": "digest",
+        "maxAgeSeconds": "18446744073709551615",
+        "unknownBlocks": true
+       }
+      ]
+     }
+    ]
+   },
+   "canonical": "[\"orynq:conduct:fact-policy:v1\",{\"actions\":[{\"actionType\":\"send-document\",\"facts\":[{\"comparison\":\"digest\",\"maxAgeSeconds\":\"18446744073709551615\",\"name\":\"contentDigest\",\"source\":\"document\",\"unknownBlocks\":true},{\"comparison\":\"date\",\"maxAgeSeconds\":\"60\",\"name\":\"documentDate\",\"source\":\"document\",\"unknownBlocks\":true},{\"comparison\":\"integer\",\"maxAgeSeconds\":\"3600\",\"name\":\"pages\",\"source\":\"document\",\"unknownBlocks\":false},{\"comparison\":\"text\",\"maxAgeSeconds\":\"0\",\"name\":\"recipient\",\"source\":\"account\",\"unknownBlocks\":true}]}],\"mandateCommitment\":\"abababababababababababababababababababababababababababababababab\"}]",
+   "commitment": "258e2afd7bbc61f99c22e02ef906f31706feb2534e47a24131f331700cbf1699"
+  },
+  {
+   "name": "action types and facts given out of order",
+   "policy": {
+    "mandateCommitment": "abababababababababababababababababababababababababababababababab",
+    "actions": [
+     {
+      "actionType": "send-document",
+      "facts": [
+       {
+        "name": "b",
+        "source": "s",
+        "comparison": "text",
+        "maxAgeSeconds": "1",
+        "unknownBlocks": true
+       },
+       {
+        "name": "a",
+        "source": "s",
+        "comparison": "text",
+        "maxAgeSeconds": "1",
+        "unknownBlocks": true
+       }
+      ]
+     },
+     {
+      "actionType": "pay-invoice",
+      "facts": [
+       {
+        "name": "amount",
+        "source": "invoice",
+        "comparison": "integer",
+        "maxAgeSeconds": "60",
+        "unknownBlocks": true
+       }
+      ]
+     }
+    ]
+   },
+   "canonical": "[\"orynq:conduct:fact-policy:v1\",{\"actions\":[{\"actionType\":\"pay-invoice\",\"facts\":[{\"comparison\":\"integer\",\"maxAgeSeconds\":\"60\",\"name\":\"amount\",\"source\":\"invoice\",\"unknownBlocks\":true}]},{\"actionType\":\"send-document\",\"facts\":[{\"comparison\":\"text\",\"maxAgeSeconds\":\"1\",\"name\":\"a\",\"source\":\"s\",\"unknownBlocks\":true},{\"comparison\":\"text\",\"maxAgeSeconds\":\"1\",\"name\":\"b\",\"source\":\"s\",\"unknownBlocks\":true}]}],\"mandateCommitment\":\"abababababababababababababababababababababababababababababababab\"}]",
+   "commitment": "6619a071208525b5152754f9f88e1698aecf1fbc3cded7622e7a17b2f4a145cf"
+  },
+  {
+   "name": "escapes, and names whose UTF-16 and code point orders differ",
+   "policy": {
+    "mandateCommitment": "abababababababababababababababababababababababababababababababab",
+    "actions": [
+     {
+      "actionType": "\u201csend\u201d\n",
+      "facts": [
+       {
+        "name": "\uff5e",
+        "source": "a\"b\\c",
+        "comparison": "text",
+        "maxAgeSeconds": "1",
+        "unknownBlocks": true
+       },
+       {
+        "name": "\ud83d\ude00",
+        "source": "tab\there",
+        "comparison": "text",
+        "maxAgeSeconds": "1",
+        "unknownBlocks": false
+       },
+       {
+        "name": "Ren\u00e9",
+        "source": "\u2028\u007f\u0001",
+        "comparison": "text",
+        "maxAgeSeconds": "1",
+        "unknownBlocks": true
+       },
+       {
+        "name": "Rene\u0301",
+        "source": "s",
+        "comparison": "text",
+        "maxAgeSeconds": "1",
+        "unknownBlocks": true
+       }
+      ]
+     }
+    ]
+   },
+   "canonical": "[\"orynq:conduct:fact-policy:v1\",{\"actions\":[{\"actionType\":\"\u201csend\u201d\\n\",\"facts\":[{\"comparison\":\"text\",\"maxAgeSeconds\":\"1\",\"name\":\"Rene\u0301\",\"source\":\"s\",\"unknownBlocks\":true},{\"comparison\":\"text\",\"maxAgeSeconds\":\"1\",\"name\":\"Ren\u00e9\",\"source\":\"\u2028\u007f\\u0001\",\"unknownBlocks\":true},{\"comparison\":\"text\",\"maxAgeSeconds\":\"1\",\"name\":\"\ud83d\ude00\",\"source\":\"tab\\there\",\"unknownBlocks\":false},{\"comparison\":\"text\",\"maxAgeSeconds\":\"1\",\"name\":\"\uff5e\",\"source\":\"a\\\"b\\\\c\",\"unknownBlocks\":true}]}],\"mandateCommitment\":\"abababababababababababababababababababababababababababababababab\"}]",
+   "commitment": "be617cebeaaee0d475802e260f516013c069fc21d54a6727ba4eea58f9f13d51"
+  }
+ ],
+ "event": {
+  "keyHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "recordMac": "b93683e403871991d0acdcd5536a2589e7a9b3dd22c4517671507a03dddc8715",
+  "actionMac": "a701cb849dbef5d6a761c0bd8d45b696c8e8bb3109aab2fef4f46b3e18c4d210",
+  "values": [
+   {
+    "name": "contentDigest",
+    "comparison": "digest",
+    "value": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "mac": "5388f08df3138cdda8e933b800574281236245d03bbd218291c34a37318638c0"
+   },
+   {
+    "name": "documentDate",
+    "comparison": "date",
+    "value": "2026-12-01",
+    "mac": "e9ebb6231104b77078e95fd7b348ec9bd24c12a5af42c4c80cc5483eff97a064"
+   },
+   {
+    "name": "pages",
+    "comparison": "integer",
+    "value": "12",
+    "mac": "c7fe9b5d08f59ed3f2d398463628b5a59dca8843188dc9f7293140b4ba6921af"
+   },
+   {
+    "name": "recipient",
+    "comparison": "text",
+    "value": "Ren\u00e9 <rene@client.example>",
+    "mac": "14c09eb982e33b5e955bda1d4bf08304dac562f8dc9462825612430be036c63a"
+   }
+  ]
+ }
+}

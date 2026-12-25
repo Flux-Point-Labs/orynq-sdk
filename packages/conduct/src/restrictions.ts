@@ -1,5 +1,6 @@
 import { addEvent, type TraceRun } from "@fluxpointstudios/orynq-sdk-process-trace";
 import { actionDigestHex, type GuardAction } from "./actions.js";
+import { hostClock } from "./clock.js";
 import type { MandateGuard } from "./guard.js";
 import {
   commitment, covers, isSubset, readDigest, readId, readPolicy, readRestriction, readSubject, readTime,
@@ -124,7 +125,7 @@ type Rulings = ReturnType<typeof readRulings>;
 export class RestrictionGuard {
   private readonly config: RestrictionGuardConfig;
   private readonly principal: string;
-  private lastTime = 0n;
+  private readonly clock: () => bigint;
 
   constructor(config: RestrictionGuardConfig) {
     const copy = { ...config };
@@ -134,13 +135,7 @@ export class RestrictionGuard {
         restrictionPolicyCommitment(policy) !== copy.policyRef) throw new Error("restriction policy does not match its pin or mandate");
     if (typeof copy.onEvent !== "function") throw new TypeError("restriction event sink required");
     this.config = Object.freeze({ ...copy, policy });
-  }
-
-  private clock(): bigint {
-    const time = readTime(this.config.now ? this.config.now() : BigInt(Math.floor(Date.now() / 1000)));
-    if (time < this.lastTime) throw new Error("restriction clock moved backward");
-    this.lastTime = time;
-    return time;
+    this.clock = hostClock(copy.now);
   }
 
   private noteReason(id: string): RestrictionReason {

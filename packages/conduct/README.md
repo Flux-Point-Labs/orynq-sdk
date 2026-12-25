@@ -170,6 +170,60 @@ The verification covers the endorsed chain and quorum. Application wiring must e
 
 [Verify a signed artifact review offline](docs/artifact-review.md). Report the comparison and review separately. A reviewer can sign a discrepancy, and an exact match can lack a verified review.
 
+## Check an instruction against pinned facts
+
+An agent may be allowed to send a document and still be told the wrong recipient. A principal-approved fact policy names the values that must agree with an independent source. `FactGuard` compares them and asks the mandate guard in one call. This example continues the first example above.
+
+```ts
+import { randomBytes } from "node:crypto";
+import { FactGuard, factPolicyCommitment, factTraceSink, type FactPolicy } from "@fluxpointstudios/orynq-sdk-conduct";
+
+const mailHosts = ["mail.example"];
+const mailLog = new MemoryGuardLog();
+const mailGuard = new MandateGuard({
+  mandate: { ...mandate, egressPolicy: { mode: 1n, allowlistRoot: buildAllowlistRoot(mailHosts) } },
+  counterpartyAllowlist: counterparties, egressAllowlist: mailHosts, history: "fresh",
+  now: () => clock, onEvent: (event, previous) => mailLog.append(event, previous),
+});
+
+// Approved by the principal. Pin the reference in the host's configuration, separately from the policy.
+const factPolicy: FactPolicy = {
+  mandateCommitment: mailGuard.mandateCommitment,
+  actions: [{ actionType: "send-document", facts: [
+    { name: "recipient", source: "account", comparison: "text", maxAgeSeconds: 60n, unknownBlocks: true },
+    { name: "documentDate", source: "document", comparison: "date", maxAgeSeconds: 60n, unknownBlocks: true },
+  ] }],
+};
+const factPolicyRef = factPolicyCommitment(factPolicy);
+
+// Stand-ins for the systems of record. Each read names what was read, where and when.
+const readings = [
+  { recordId: "case-7", source: "account", name: "recipient", value: "anna@client.example", readAt: clock },
+  { recordId: "case-7", source: "document", name: "documentDate", value: "2026-12-01", readAt: clock },
+];
+const factTrace = await createTrace({ agentId: mandate.agentDid });
+const facts = new FactGuard({
+  guard: mailGuard, policy: factPolicy, policyRef: factPolicyRef, now: () => clock,
+  digestKey: randomBytes(32), // Keep one per deployment, apart from the trace.
+  readFact: ({ recordId, source, name }) =>
+    readings.find(r => r.recordId === recordId && r.source === source && r.name === name),
+  onEvent: factTraceSink(factTrace, addSpan(factTrace, { name: "fact checks" }).id),
+});
+
+// The host sets the action, its type and the record. Only the values come from the instruction.
+const instruct = (recipient: string) => facts.enforceAsync(
+  { kind: "egress", destination: "mail.example", timestamp: clock },
+  { actionType: "send-document", recordId: "case-7", values: { recipient, documentDate: "2026-12-01" } },
+);
+
+const stopped = await instruct("anna@another-client.example");
+console.log(stopped.allowed, stopped.facts.filter(fact => fact.status !== "match")); // false, recipient: mismatch
+const sent = await instruct("anna@client.example");
+if (sent.allowed) console.log("send to", sent.values.recipient); // Dispatch the returned values, not the instruction.
+```
+
+Missing, stale or failed reads are `unknown`, never a match, and the policy says whether they block. Only declared facts are checked: an instruction that is wrong in a way nobody declared still passes. See [facts, readers and what to keep out of the agent's reach](docs/facts.md).
+
 ## Check a restriction before honoring it
 
 A proposal to hold, refuse, delay, impose a quota or require approval needs a live principal ruling or verified evidence of a listed harm. Put this check in the **host** that controls dispatch. Keep the ruling writer, policy pin, source records, clock and evidence checks outside agent control. A nonbinding result removes only that proposal. Every action still needs its usual authorization.

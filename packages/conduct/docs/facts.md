@@ -1,0 +1,100 @@
+# Checking an instruction against pinned facts
+
+A mandate says what an agent may do. It does not say whether the instruction is right: an agent that may send documents can still be told the wrong recipient, date or record. A fact policy names the values that must agree with an independent source, and `FactGuard` compares them before the action runs. The comparison is deterministic and calls no model.
+
+Start from the [host example](../README.md#check-an-instruction-against-pinned-facts).
+
+## What it cannot see
+
+**An instruction that is wrong in a way nobody declared still passes.** The guard compares declared facts and nothing else. A task value with no fact is neither checked nor returned, so dispatch from the returned `values` and `action` only: a value you miss there is one nobody checked. In particular the guard cannot see:
+
+- whether the source itself is right, or whether its record changed after the read;
+- whether `recordId` is the record the principal meant. The right contact on the wrong account matches;
+- whether the rest of the document fits the facts, unless a `digest` fact covers it;
+- actions sent past it, and what happens after it returned.
+
+## The policy
+
+The principal approves the policy. Pin `factPolicyCommitment(policy)` in the host's authenticated configuration, separately from the policy itself. The policy names the mandate by the commitment its guard reports, so the mandate's encoding, its commitments and the guard's events stay as they are. A changed policy needs a new pin and a new guard.
+
+Each action type lists its facts, and each fact has these terms:
+
+| Term | Meaning |
+| --- | --- |
+| `name` | The value to check: a name in the task's `values`, or a field of the mandate action such as `amount` or `counterparty`. A value given in both places is refused as an invalid task. |
+| `source` | The source it must be read from. A read that names another one does not count. |
+| `comparison` | `text`, `date`, `integer` or `digest`, see below. |
+| `maxAgeSeconds` | The greatest age of the read, inclusive. |
+| `unknownBlocks` | Whether the action is refused if the fact cannot be established. |
+
+A policy without action types, an action type without facts and a repeated name are refused. An action type the policy does not declare is refused as `ACTION_TYPE_UNDECLARED`, without a read and without reaching the mandate guard. An action type that needs no fact check belongs on a direct `MandateGuard` call, a choice the host makes in its own code and never takes from the agent.
+
+## The comparison
+
+Both sides must have the form of the comparison and be identical. Nothing is trimmed, converted, case-folded or Unicode-normalized.
+
+| Comparison | Form |
+| --- | --- |
+| `text` | A string that is not blank. Compared by code unit, so letters that only look alike, a hidden character or another spelling of the same accent are a mismatch. |
+| `date` | A calendar date `YYYY-MM-DD` that exists. Give a point in time as the date in the zone the principal means. |
+| `integer` | A uint64 `bigint`. A `number` or a string of digits is malformed. |
+| `digest` | A SHA-256 in lowercase hex, for example of the document or attachment itself. |
+
+Every fact gets one result:
+
+| Result | When |
+| --- | --- |
+| `match` | A current read from the named source is identical to the value. |
+| `mismatch` | A current read differs. The action is refused whatever `unknownBlocks` says. |
+| `unknown` | Anything else, with a reason: `VALUE_MISSING`, `VALUE_MALFORMED`, `READ_MISSING`, `READ_FAILED`, `READ_MALFORMED`, `READ_WRONG_ORIGIN`, `READ_FROM_FUTURE` or `READ_STALE`. |
+
+A mismatch may look identical on screen. Show both values with their code points before anyone overrides it.
+
+Set `unknownBlocks: false` only for a fact you can do without. Whoever writes the instruction can then turn a mismatch into an unknown by leaving the value out or giving it in another form. Such a value is absent from the returned `values`, and `facts` always lists what was not established.
+
+A source should answer with nothing if it has no value. A placeholder such as `n/a` on both sides is a match.
+
+## Keep these out of the agent's reach
+
+The agent may supply the raw instruction. Everything that judges it belongs to the host, behind a process or service boundary the agent cannot modify:
+
+- the policy, its pin and the mandate guard;
+- `readFact` and what it reads. A source the agent can write, or a document the agent wrote, is not independent of the instruction;
+- `actionType` and `recordId`. Take them from the host's own task ledger. An agent that picks the record picks the answer;
+- the clock, the `digestKey`, the event sink and the dispatcher. An agent with its own way to send does not need the guard's answer.
+
+Tell the agent that the action was refused, and send the findings to a person. They say which value of a private record the instruction got right, and an agent that may keep trying could work out a date or an amount from them.
+
+## Writing a reader
+
+`readFact` receives `recordId`, `name` and `source`, never the instructed value. It returns exactly `{ recordId, name, source, value, readAt }`. Fill in the identity where the value is read. Copying it from the request would hide a mixed-up batch or cache. `readAt` is the host clock from before the source was asked. A cached answer keeps its original `readAt`.
+
+Return nothing if the source has no value. A thrown error is `READ_FAILED`; log its cause in the reader, since the finding and the event leave it out. Give every reader a timeout: the guard waits for all of them, and one that never answers holds the action without a result.
+
+## Order and time
+
+`enforceAsync(action, task)` takes the action and every value once, then reads all facts, compares them, records the event and only then asks the mandate guard. Refused facts charge no budget. A fact check never allows what the mandate denies.
+
+The age of every read is judged again after each write, including the mandate guard's own. If a blocking fact went stale meanwhile, a second event records it and the action is refused. A payment refused at that late point stays charged, as after a crash between authorization and execution. The answer therefore holds at the clock reading just before it is returned. The library cannot see further: dispatch at once, with the returned objects, and ask again rather than keep an old answer. If a source can change between read and dispatch and that matters, lock the record or make the send conditional on its version.
+
+An exception is not a permission. A clock that runs backward, a failed event sink and an invalid task all throw. A mandate guard decides one action at a time, so serialize the calls that share one.
+
+## The event
+
+`factTraceSink` appends a private `orynq.conduct.facts.v1` event to a regular process trace. Use another trace than the guard's: an event from elsewhere ends a v2 guard run. The event holds the names, results, read times, the policy and mandate commitments and keyed digests. It never holds a raw value. Action types and fact names appear in clear text, so keep personal data out of them.
+
+A plain digest of a date, a name or an amount can be found by trying candidates. Every digest that depends on the task is therefore an HMAC under the host's `digestKey`. Generate 32 random bytes per deployment and keep them apart from the trace. Whoever holds the key can recompute each digest from the original records. Equal `valueMac` and `readMac` mean the two sides were identical. Under one key, equal values of one fact give equal digests across events, so a reader of the trace can see that a value repeats.
+
+## Commitment formats
+
+The policy commitment is the lowercase SHA-256 hex of the canonical UTF-8 JSON array `["orynq:conduct:fact-policy:v1", policy]`: object keys ascending, `maxAgeSeconds` as a decimal string, action types and the facts of each in ascending UTF-16 code unit order.
+
+A keyed digest is the lowercase hex HMAC-SHA-256 under `digestKey` of the ASCII hex SHA-256 of the canonical JSON array `[domain, payload]`:
+
+| Field | Domain | Payload |
+| --- | --- | --- |
+| `actionMac` | `orynq:conduct:fact-action:v1` | `actionDigestHex(action)` |
+| `recordMac` | `orynq:conduct:fact-record:v1` | `recordId` |
+| `valueMac`, `readMac` | `orynq:conduct:fact-value:v1` | `[name, comparison, value]`, an integer as a decimal string |
+
+`tests/fixtures/fact-policy-vectors.py` in the repository computes known answers for both independently of this package.

@@ -36,18 +36,18 @@ export interface RestrictionPolicy {
 
 const invalid = "invalid restriction record";
 
-export function readId(value: unknown): string {
-  if (typeof value !== "string" || !value.trim() || !value.isWellFormed()) throw new TypeError(invalid);
+export function readId(value: unknown, refusal = invalid): string {
+  if (typeof value !== "string" || !value.trim() || !value.isWellFormed()) throw new TypeError(refusal);
   return value;
 }
 
-export function readTime(value: unknown): bigint {
-  if (typeof value !== "bigint" || value < 0n || value >= 1n << 64n) throw new TypeError(invalid);
+export function readTime(value: unknown, refusal = invalid): bigint {
+  if (typeof value !== "bigint" || value < 0n || value >= 1n << 64n) throw new TypeError(refusal);
   return value;
 }
 
-export function readDigest(value: unknown): string {
-  if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) throw new TypeError(invalid);
+export function readDigest(value: unknown, refusal = invalid): string {
+  if (typeof value !== "string" || !/^[a-f0-9]{64}$/.test(value)) throw new TypeError(refusal);
   return value;
 }
 
@@ -105,7 +105,7 @@ export function readRestriction(value: unknown): Restriction {
 
 export function readPolicy(value: unknown): RestrictionPolicy {
   const row = snapshotRecord(value, ["mandateCommitment", "logId", "harms"], invalid);
-  const harms = snapshotList(row.harms, invalid).map(readId).sort();
+  const harms = snapshotList(row.harms, invalid).map(id => readId(id)).sort();
   if (new Set(harms).size !== harms.length) throw new TypeError(invalid);
   return Object.freeze({ mandateCommitment: readDigest(row.mandateCommitment), logId: readId(row.logId),
     harms: Object.freeze(harms) });
