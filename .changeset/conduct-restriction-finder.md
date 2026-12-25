@@ -1,0 +1,5 @@
+---
+"@fluxpointstudios/orynq-sdk-conduct": minor
+---
+
+Add `RestrictionCheck` at the new subpath `@fluxpointstudios/orynq-sdk-conduct/finder`. Its built-in finder misses about four in ten restrictions in messages and commands, and two thirds in diffs, so a `clear` report never means that there is none. It looks for restrictions in outgoing messages, shell commands and the added lines of a diff, and hands each finding to `RestrictionGuard`, which alone decides whether it binds. A principal clears a finding by granting its ID, which stands for exactly one version of the text: the whole message or command, or all that the diff shows of the file. Any change to that text asks again. For wording that recurs in messages, a message cites the ruling. Every adapter only reports until the host turns on blocking and states the measured rates of its finders. `docs/restriction-finder.md` has the measured rates, and a host can plug in its own finder. `RestrictionGuard` gains `evaluateRestrictions` for several proposals against one ruling head.
