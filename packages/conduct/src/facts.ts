@@ -148,9 +148,13 @@ export class FactGuard {
   private async ask({ name, source, comparison }: FactRule, recordId: string): Promise<Answer | Gap> {
     let read: unknown;
     try {
-      read = this.config.readFact(Object.freeze({ recordId, name, source }));
+      const answer: unknown = this.config.readFact(Object.freeze({ recordId, name, source }));
+      // Reading `then` can send a request, so it is read once. An await reads it again on anything but a plain promise.
+      const then = (answer as PromiseLike<unknown> | null | undefined)?.then;
       // An await lets the other readers run first, and one that blocks the process would age a direct answer.
-      if (typeof (read as PromiseLike<unknown> | null | undefined)?.then === "function") read = await read;
+      read = typeof then !== "function" ? answer
+        : await (Object.getPrototypeOf(answer) === Promise.prototype ? answer
+          : { then: (...settle: unknown[]): unknown => Reflect.apply(then, answer, settle) });
     } catch {
       return { gap: "READ_FAILED" };
     }

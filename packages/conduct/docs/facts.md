@@ -98,7 +98,7 @@ Time passes while the sources answer and the logs are written. The guard looks a
 
 A payment refused after the mandate guard has allowed it stays charged, as after a crash between authorization and execution, and the answer says `charged: true`. No money has moved, but a second call reserves the budget a second time. Every other refusal says `charged: false`. An allowed answer holds at the clock reading just before it is returned. The library cannot see further: dispatch at once, with the returned objects, and ask again rather than keep an old answer. If a source can change between read and dispatch and that matters, lock the record or make the send conditional on its version.
 
-An exception is not a permission. A clock that runs backward, a failed event sink and an invalid task all throw. In general an exception does not say whether a payment was charged, so look at the mandate log before you call again. Only the window error quoted above is always thrown before the charge. A mandate guard decides one action at a time, so serialize the calls that share one.
+An exception is not a permission. A clock that runs backward, a failed event sink and an invalid task all throw. In general an exception does not say whether a payment was charged, so look at the mandate log before you call again. The window error quoted above, an invalid task and a malformed action are always thrown before the charge. A mandate guard decides one action at a time, so serialize the calls that share one.
 
 ## Facts and restrictions on one action
 

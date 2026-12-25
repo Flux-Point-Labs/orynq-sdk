@@ -49,6 +49,9 @@ describe("an instruction checked against pinned facts", () => {
     ["READ_FAILED", "a throwing reader", () => { throw new Error("offline"); }],
     ["READ_FAILED", "a rejecting reader", () => Promise.reject(new Error("offline"))],
     ["READ_WRONG_ORIGIN", "another source", () => ({ ...answer, source: "cache" })],
+    ["READ_WRONG_ORIGIN", "the source in capitals", () => ({ ...answer, source: "ACCOUNT" })],
+    ["READ_WRONG_ORIGIN", "the record in capitals", () => ({ ...answer, recordId: "CASE-7" })],
+    ["READ_WRONG_ORIGIN", "the fact in capitals", () => ({ ...answer, name: "RECIPIENT" })],
     ["READ_WRONG_ORIGIN", "another record", () => ({ ...answer, recordId: "case-8" })],
     ["READ_WRONG_ORIGIN", "another fact", () => ({ ...answer, name: "sender" })],
     ["READ_FROM_FUTURE", "a time after the clock", () => ({ ...answer, readAt: NOW + 1n })],
@@ -313,6 +316,36 @@ describe("time between the read, the check and the dispatch", () => {
     expect(await host.enforceAsync(mail, { ...task, values: { ...instructed, documentDate: "2026-12-02" } })).toMatchObject({
       reason: "FACT_MISMATCH", facts: [differs("documentDate"), matched("recipient")],
     });
+  });
+
+  describe.each([
+    ["an object", () => ({})],
+    ["a promise of another class", () => new (class extends Promise<unknown> {})(() => undefined)],
+  ])("with %s that sends its request when `then` is read", (_shape, make) => {
+    it.each<[string, () => Promise<FactRead>, object]>([
+      ["answers", () => Promise.resolve(answer), matched("recipient")],
+      ["fails", () => Promise.reject(new Error("offline")), unknown("recipient", "READ_FAILED")],
+    ])("sends one that %s, and leaves no rejection unhandled", async (_outcome, send, finding) => {
+      const unhandled = vi.fn();
+      process.on("unhandledRejection", unhandled);
+      try {
+        let requests = 0; // A mock would handle the rejection itself.
+        const lazy = Object.defineProperty(make(), "then", { get: () => { requests++; const sent = send(); return sent.then.bind(sent); } });
+        const { host } = setup({ facts: [recipient], readFact: () => lazy as PromiseLike<FactRead> });
+        expect((await host.enforceAsync(mail, task)).facts).toEqual([finding]);
+        await new Promise(resolve => { setTimeout(resolve, 10); });
+        expect.soft(requests).toBe(1);
+        expect.soft(unhandled).not.toHaveBeenCalled();
+      } finally {
+        process.off("unhandledRejection", unhandled);
+      }
+    });
+  });
+
+  it("calls `then` on the answer it belongs to", async () => {
+    const query = { row: answer, then(this: { row: FactRead }, done: (row: FactRead) => void) { done(this.row); } };
+    const { host } = setup({ facts: [recipient], readFact: () => query as unknown as PromiseLike<FactRead> });
+    expect((await host.enforceAsync(mail, task)).facts).toEqual([matched("recipient")]);
   });
 
   it("takes no mismatch from a read that was already stale when it arrived", async () => {
