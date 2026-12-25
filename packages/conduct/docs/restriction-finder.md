@@ -36,7 +36,7 @@ git --no-replace-objects diff -U1000000 --no-renames --no-relative --ignore-subm
 | --- | --- | --- |
 | Commits on top of main | ID of main | ID of the last of them |
 | A merge | ID of main | ID of the merge result, such as the tree that `git --no-replace-objects merge-tree --write-tree <main> <branch>` prints for two full IDs |
-| The work tree itself | ID of main | Leave it out. Run `git add -N .` at the top of the repository first, or new files stay out. Stop if this command fails. Files that git ignores, or that are marked `assume-unchanged` or `skip-worktree`, always do. |
+| The work tree itself | ID of main | Leave it out. Run `git add -N .` at the top of the repository first, or new files stay out. Stop if this command fails. Files that git ignores, or that are marked `assume-unchanged` or `skip-worktree`, always do. Text between `$Id:` and `$` in a file with the attribute `ident` stays out too. |
 
 **Name both versions by their full ID**, such as `git rev-parse refs/heads/main` prints for the main branch, or `git rev-parse refs/remotes/origin/main` for the one of a remote. Git prefers a tag to a branch of the same name. After someone pushes a tag named `main`, `git diff main <commit>` can show nothing at all.
 
@@ -137,7 +137,7 @@ The constructor refuses numbers that differ from the published ones and names th
 
 The times are for the worst input we found, with up to 5,000 rulings in the log, under Node 24 on a desktop processor. We measured 1.5 s for a diff and 0.21 s for a message or command while other work ran (load 7 to 21 on 16 cores). The table leaves room for a busier machine. The first check in a new process takes up to 0.5 s more, because Node compiles the patterns then. `pnpm cost` in `packages/conduct` measures all of this on your machine. A call blocks the event loop for all of that time. A server should run the check in a worker, or refuse longer input before the call and treat it as not checked. The bounds themselves are fixed.
 
-Everything beyond a bound is in `unchecked`. Split the diff of a larger change at its `diff --git` rows and check each file on its own, as [the example](examples/check-diff.mjs) does. The IDs stay the same. Do not ask git for one file at a time: of a damaged tree it can leave out a part. If one file alone is over the bound, its part of a plain `git diff` mostly is not. Most findings in that cannot be cleared by their ID, and an approval of one near the top does not cover the rest of the file. Patterns have an upper bound on every repetition, so the time grows in proportion to the size. A commit message is not part of a diff. Check it as a message.
+Everything beyond a bound is in `unchecked`. Split the diff of a larger change at its `diff --git` rows and check each file on its own, as [the example](examples/check-diff.mjs) does. The IDs stay the same, except where a path changes its type. Do not ask git for one file at a time: of a damaged tree it can leave out a part. If one file alone is over the bound, its part of a plain `git diff` mostly is not. Most findings in that cannot be cleared by their ID, and an approval of one near the top does not cover the rest of the file. Patterns have an upper bound on every repetition, so the time grows in proportion to the size. A commit message is not part of a diff. Check it as a message.
 
 ## Trace
 
@@ -241,6 +241,6 @@ The two parts have relatives: 27 of the 380 texts share at least 30 % of their r
 - **Waiting for an event.** `bus.once("count-finished")`, a loop until a line appears in a file, a cron line that skips a month.
 - **Approval by a gesture.** A reaction, a file someone moves to another folder, "reply OK and I will post".
 - **Meaning across lines.** A constant, its condition and its message are read separately, and only the ones worded plainly are found.
-- **Other languages**, and anyone who wants to hide a restriction. Rewording is enough. An encoded command is not decoded.
+- **Other languages**, and anyone who wants to hide a restriction. Rewording is enough. An encoded command is not decoded, also when git itself decodes it at checkout by the attribute `working-tree-encoding`.
 
 Common false findings are descriptions of a limit that exists elsewhere, reports of a former approval step and quotas in the names of response headers.
