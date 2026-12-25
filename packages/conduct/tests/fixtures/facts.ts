@@ -28,13 +28,15 @@ export interface Options extends Partial<FactGuardConfig> {
   readonly facts?: readonly FactRule[];
   readonly actionType?: string;
   readonly mandateSink?: GuardEventSink;
+  /** The mandate guard's clock if it differs from the fact guard's. */
+  readonly mandateNow?: () => bigint;
 }
 
-export function setup({ facts = [recipient, documentDate], actionType = task.actionType, mandateSink, ...extra }: Options = {}) {
+export function setup({ facts = [recipient, documentDate], actionType = task.actionType, mandateSink, mandateNow, ...extra }: Options = {}) {
   const log = new MemoryGuardLog();
   const now = extra.now ?? (() => NOW);
   const guard = new MandateGuard({
-    mandate, counterpartyAllowlist: ["supplier"], egressAllowlist: ["mail.example"], history: "fresh", now,
+    mandate, counterpartyAllowlist: ["supplier"], egressAllowlist: ["mail.example"], history: "fresh", now: mandateNow ?? now,
     onEvent: mandateSink ?? ((event, previous) => log.append(event, previous)),
   });
   const policy: FactPolicy = { mandateCommitment: guard.mandateCommitment, actions: [{ actionType, facts }] };

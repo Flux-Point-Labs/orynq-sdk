@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { addSpan, closeSpan, createTrace, finalizeTrace, verifyBundle } from "@fluxpointstudios/orynq-sdk-process-trace";
-import { FactGuard, factPolicyCommitment, factTraceSink, type FactPolicy, type FactRead, type FactRule } from "../src/index.js";
+import {
+  actionDigestHex, FactGuard, factPolicyCommitment, factTraceSink, MemoryRulingLog, RestrictionGuard, restrictionPolicyCommitment,
+  type FactPolicy, type FactRead, type FactRule,
+} from "../src/index.js";
 import { documentDate, instructed, mail, mandate, NOW, pay, read, recipient, setup, task } from "./fixtures/facts.js";
 
 const unknown = (name: string, reason: string) => ({ name, status: "unknown", reason });
@@ -111,6 +114,10 @@ describe("an instruction checked against pinned facts", () => {
     expect(events).toMatchObject([{ actionType: "send-invoice", refusal: "ACTION_TYPE_UNDECLARED", facts: [] }]);
   });
 
+  it.each(["send-document ", "Send-Document", "send\u2010document"])("does not take %j for the declared action type", async actionType => {
+    expect(await setup().host.enforceAsync(mail, { ...task, actionType })).toMatchObject({ allowed: false, reason: "ACTION_TYPE_UNDECLARED" });
+  });
+
   it("returns only declared values, so an unchecked one is visible by its absence", async () => {
     const { host } = setup({ facts: [recipient] });
     expect(await host.enforceAsync(mail, { ...task, values: { ...instructed, subject: "hello" } }))
@@ -180,6 +187,28 @@ describe("one call with the mandate", () => {
     expect(wrong.guard.spentInWindow(NOW)).toBe(0n);
   });
 
+  it("says a payment was not charged if the facts or the mandate refused it", async () => {
+    const differing = payment(5n);
+    expect(await differing.host.enforceAsync(pay, invoice)).toMatchObject({ reason: "FACT_MISMATCH", charged: false });
+    const beyondCap = payment(11n);
+    expect(await beyondCap.host.enforceAsync({ ...pay, amount: 11n }, invoice)).toMatchObject({ reason: "SPEND_CAP_EXCEEDED", charged: false });
+    expect([differing, beyondCap].map(kit => kit.guard.spentInWindow(NOW))).toEqual([0n, 0n]);
+  });
+
+  it("charges a payment once if the restrictions are only evaluated beside it", async () => {
+    const { host, guard } = payment(6n);
+    const policy = { mandateCommitment: guard.mandateCommitment, logId: "operations", harms: [] };
+    const restrictions = new RestrictionGuard({
+      guard, policy, policyRef: restrictionPolicyCommitment(policy), rulings: new MemoryRulingLog(mandate.principalDid, policy.logId), onEvent: () => undefined, now: () => NOW,
+    });
+    const proposal = { restrictionId: "review", authorDid: mandate.agentDid, effect: "hold", scope: null, basis: null, notAfter: NOW + 60n } as const;
+    const work = { subject: { action: "payment", target: pay.counterparty, lane: "purchasing" }, actionDigest: actionDigestHex(pay) };
+    expect(await restrictions.evaluateRestriction(proposal, work)).toMatchObject({ binding: false });
+    expect(await host.enforceAsync(pay, invoice)).toMatchObject({ allowed: true });
+    expect(await restrictions.evaluateRestriction(proposal, work)).toMatchObject({ binding: false });
+    expect(guard.spentInWindow(NOW)).toBe(pay.amount);
+  });
+
   it("refuses a second value for a field of the action", async () => {
     const { host, log } = payment(5n);
     await expect(host.enforceAsync(pay, { ...invoice, values: { amount: 5n } })).rejects.toThrow("already a field of the action");
@@ -247,6 +276,46 @@ describe("time between the read, the check and the dispatch", () => {
     expect(await host.enforceAsync(mail, withValue("recipient", "anna@other.example"))).toMatchObject({ allowed: false, reason: "FACT_MISMATCH" });
   });
 
+  it.each([true, false])("keeps the mismatch a fresh read showed while a slower source is read, unknownBlocks %s", async unknownBlocks => {
+    const { state, now } = clock();
+    const { host, log, events } = setup({ facts: [{ ...recipient, unknownBlocks }, documentDate], now, readFact: async r => {
+      if (r.name === "recipient") return read(r);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      state.at += 61n;
+      return read(r, { readAt: state.at });
+    } });
+    const facts = [matched("documentDate"), differs("recipient")];
+    expect(await host.enforceAsync(mail, { ...task, values: { ...instructed, recipient: "anna@other.example" } })).toEqual({
+      allowed: false, reason: "FACT_MISMATCH", charged: false, facts,
+    });
+    expect(events).toMatchObject([{ refusal: "FACT_MISMATCH", evaluatedAt: (NOW + 61n).toString(), facts }]);
+    expect(log.history().events).toHaveLength(0);
+  });
+
+  it("takes no mismatch from a read that was already stale when it arrived", async () => {
+    const { host } = setup({ facts: [recipient], readFact: r => read(r, { readAt: NOW - 61n }) });
+    expect((await host.enforceAsync(mail, withValue("recipient", "anna@other.example"))).facts).toEqual([unknown("recipient", "READ_STALE")]);
+  });
+
+  it.each([true, false])("sees one fact go stale beside a fresh one, unknownBlocks %s", async unknownBlocks => {
+    const { state, now } = clock();
+    const kit = setup({
+      facts: [{ ...recipient, unknownBlocks }, { ...documentDate, maxAgeSeconds: 600n }], now,
+      mandateSink: (event, previous) => { state.at = NOW + 61n; return kit.log.append(event, previous); },
+    });
+    const facts = [matched("documentDate"), unknown("recipient", "READ_STALE")];
+    expect(await kit.host.enforceAsync(mail, task)).toMatchObject({ allowed: !unknownBlocks, facts });
+    expect(kit.events.map(e => e.refusal)).toEqual([null, unknownBlocks ? "FACT_UNKNOWN" : null]);
+  });
+
+  it("never takes a failed late event for a permission", async () => {
+    const { state, now } = clock();
+    const onEvent = vi.fn(async () => { if (onEvent.mock.calls.length === 2) throw new Error("trace failed"); });
+    const kit = setup({ now, onEvent, mandateSink: (event, previous) => { state.at = NOW + 61n; return kit.log.append(event, previous); } });
+    await expect(kit.host.enforceAsync(mail, task)).rejects.toThrow("trace failed");
+    expect(onEvent).toHaveBeenCalledTimes(2);
+  });
+
   it("does not let a read from the future become true by waiting", async () => {
     const { state, now } = clock();
     const { host } = setup({ now, readFact: async r => {
@@ -256,6 +325,53 @@ describe("time between the read, the check and the dispatch", () => {
       return read(r);
     } });
     expect((await host.enforceAsync(mail, task)).facts).toEqual([matched("documentDate"), unknown("recipient", "READ_FROM_FUTURE")]);
+  });
+
+  // The mandate guard decides on a sample from before the reads, so only the fact guard's clock can see the end.
+  const END = mandate.validityWindow.notAfter;
+  it("refuses once the mandate has ended while the sources were read, without charging", async () => {
+    for (const [at, reason] of [[END - 1n, undefined], [END, "MANDATE_EXPIRED"]] as const) {
+      const { state, now } = clock();
+      const { host, log, events } = setup({ now, mandateNow: () => NOW, readFact: r => { state.at = at; return read(r, { readAt: at }); } });
+      const result = await host.enforceAsync(mail, task);
+      expect(result.allowed ? undefined : result.reason).toBe(reason);
+      expect(events).toMatchObject([{ refusal: reason ?? null }]);
+      expect(log.history().events).toHaveLength(reason ? 0 : 1);
+    }
+  });
+
+  it("refuses once the mandate has ended while its own log was written, and says what was charged", async () => {
+    const { state, now } = clock(END - 1n);
+    const kit = setup({
+      facts: [{ ...recipient, name: "counterparty" }], actionType: "pay-invoice", now, mandateNow: () => NOW,
+      readFact: r => read(r, { value: pay.counterparty, readAt: END - 1n }),
+      mandateSink: (event, previous) => { state.at = END; return kit.log.append(event, previous); },
+    });
+    expect(await kit.host.enforceAsync(pay, { ...task, actionType: "pay-invoice", values: {} })).toEqual({
+      allowed: false, reason: "MANDATE_EXPIRED", charged: true, facts: [matched("counterparty")],
+    });
+    expect(kit.events.map(e => e.refusal)).toEqual([null, "MANDATE_EXPIRED"]);
+  });
+
+  it("throws before charging if the reads cross a spend window of a live mandate clock, and works with a new sample", async () => {
+    const { state, now } = clock(NOW - 1n);
+    const { host, guard } = setup({ facts: [{ ...recipient, name: "counterparty" }], actionType: "pay-invoice", now, readFact: r => {
+      state.at = NOW;
+      return read(r, { value: pay.counterparty });
+    } });
+    const invoice = { ...task, actionType: "pay-invoice", values: {} };
+    await expect(host.enforceAsync({ ...pay, timestamp: state.at }, invoice)).rejects.toThrow("current window");
+    expect(guard.head.count).toBe(0n);
+    expect(await host.enforceAsync({ ...pay, timestamp: state.at }, invoice)).toMatchObject({ allowed: true });
+    expect(guard.spentInWindow(NOW)).toBe(pay.amount);
+  });
+
+  it("holds its clock between calls", async () => {
+    const { state, now } = clock();
+    const { host } = setup({ now });
+    expect(await host.enforceAsync(mail, task)).toMatchObject({ allowed: true });
+    state.at -= 1n;
+    await expect(host.enforceAsync(mail, task)).rejects.toThrow("host clock moved backward");
   });
 
   it("stops when the clock runs backward or is not a time", async () => {
@@ -288,6 +404,14 @@ describe("one value for the check, the event and the dispatch", () => {
     expect(good).toMatchObject({ allowed: true, values: { recipient: instructed.recipient } });
     const bad = await setup({ facts: [recipient] }).host.enforceAsync(mail, { ...task, values: flipping(instructed, "recipient", wrong, instructed.recipient) });
     expect(bad).toMatchObject({ allowed: false, reason: "FACT_MISMATCH" });
+  });
+
+  it("reads the action type, the record and the values of a task once", async () => {
+    const reads: string[] = [];
+    const counted = Object.defineProperties({}, Object.fromEntries(Object.entries(task).map(([key, value]) =>
+      [key, { enumerable: true, get: () => { reads.push(key); return value; } }]))) as typeof task;
+    expect(await setup().host.enforceAsync(mail, counted)).toMatchObject({ allowed: true });
+    expect(reads.sort()).toEqual(["actionType", "recordId", "values"]);
   });
 
   it("checks and returns what a proxied value reads as, whatever it describes itself as", async () => {
@@ -438,6 +562,13 @@ describe("the private fact event", () => {
     const recorded = JSON.stringify(bundle.privateRun.events);
     for (const raw of ["anna", "2026-12-01", "case-7", "mail.example"]) expect(recorded).not.toContain(raw);
     expect(JSON.stringify(bundle.publicView)).not.toContain("recipient");
+  });
+
+  it("adds nothing about a payment to the event but its keyed digest", async () => {
+    const { host, events } = setup({ facts: [{ ...recipient, name: "counterparty" }], actionType: "pay-invoice", readFact: r => read(r, { value: pay.counterparty }) });
+    await host.enforceAsync(pay, { ...task, actionType: "pay-invoice", values: {} });
+    expect(Object.keys(events[0]!).sort()).toEqual(["actionMac", "actionType", "evaluatedAt", "facts", "mandateCommitment", "policyRef", "recordMac", "refusal"]);
+    expect(Object.keys(events[0]!.facts[0]!).sort()).toEqual(["name", "readAt", "readMac", "status", "valueMac"]);
   });
 
   it("lets a key holder recheck each outcome and hides equal values of different facts", async () => {

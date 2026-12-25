@@ -135,7 +135,7 @@ export class RestrictionGuard {
         restrictionPolicyCommitment(policy) !== copy.policyRef) throw new Error("restriction policy does not match its pin or mandate");
     if (typeof copy.onEvent !== "function") throw new TypeError("restriction event sink required");
     this.config = Object.freeze({ ...copy, policy });
-    this.clock = hostClock(copy.now);
+    this.clock = hostClock(this.config);
   }
 
   private noteReason(id: string): RestrictionReason {

@@ -40,6 +40,28 @@ describe("fact check properties", () => {
     }), { numRuns: 300 });
   });
 
+  it("lets slow sources age a match, never a mismatch that a fresh read showed", async () => {
+    const source = fc.record({ equal: fc.boolean(), unknownBlocks: fc.boolean(), delay: fc.bigInt({ min: 0n, max: 80n }), age: fc.bigInt({ min: 0n, max: 80n }) });
+    await fc.assert(fc.asyncProperty(fc.array(source, { minLength: 1, maxLength: 5 }), async sources => {
+      let at = NOW;
+      let previous: Promise<unknown> = Promise.resolve();
+      const facts = sources.map(({ unknownBlocks }, i): FactRule => ({ name: `f${i}`, source: "s", comparison: "text", maxAgeSeconds: 60n, unknownBlocks }));
+      const { host } = setup({ facts, now: () => at, readFact: r => {
+        const { delay, age } = sources[Number(r.name.slice(1))]!;
+        const answer = previous.then(() => { at += delay; return { ...r, value: "right", readAt: at - age }; });
+        previous = answer.then(() => new Promise(resolve => { setImmediate(resolve); }));
+        return answer;
+      } });
+      const result = await host.enforceAsync(mail, { ...task, values: Object.fromEntries(sources.map(({ equal }, i) => [`f${i}`, equal ? "right" : "wrong"])) });
+      const expected = sources.map(({ equal, age }, i) => {
+        const waited = sources.slice(i + 1).reduce((sum, later) => sum + later.delay, 0n);
+        return !equal && age <= 60n ? "mismatch" : equal && age + waited <= 60n ? "match" : "unknown";
+      });
+      expect(result.facts.map(f => f.status)).toEqual(expected);
+      expect(result.allowed).toBe(expected.every((status, i) => status === "match" || (status === "unknown" && !sources[i]!.unknownBlocks)));
+    }), { numRuns: 200 });
+  });
+
   it("commits a policy independent of the order of its action types and facts", () => {
     const id = fc.string({ minLength: 1 }).filter(usable);
     const rule: fc.Arbitrary<FactRule> = fc.record({

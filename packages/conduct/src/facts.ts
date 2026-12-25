@@ -17,7 +17,7 @@ export type FactFinding = { readonly name: string } & (
   | { readonly status: "unknown"; readonly reason: FactUnknownReason }
 );
 
-export type FactRefusal = "FACT_MISMATCH" | "FACT_VALUE_INVALID" | "FACT_UNKNOWN" | "ACTION_TYPE_UNDECLARED";
+export type FactRefusal = "FACT_MISMATCH" | "FACT_VALUE_INVALID" | "FACT_UNKNOWN" | "ACTION_TYPE_UNDECLARED" | "MANDATE_EXPIRED";
 
 /** Supplied by the host. Only `values` may repeat what the agent was told. */
 export interface FactTask {
@@ -49,7 +49,7 @@ export interface FactEvent {
   readonly actionMac: string;
   readonly recordMac: string;
   readonly evaluatedAt: string;
-  /** Null if no fact stands in the way. The mandate guard records its own decision. */
+  /** Null if neither a fact nor the end of the mandate stands in the way. The mandate guard records its own decision. */
   readonly refusal: FactRefusal | null;
   readonly facts: readonly (FactFinding & {
     readonly valueMac: string | null; readonly readMac: string | null; readonly readAt: string | null;
@@ -67,6 +67,7 @@ export interface FactGuardConfig {
   readonly digestKey: Uint8Array;
   /** Persist the private event before resolving. */
   readonly onEvent: (event: FactEvent) => void | PromiseLike<void>;
+  /** A live clock. With a sample taken before the call no read would ever grow old. */
   readonly now?: () => bigint;
 }
 
@@ -93,7 +94,7 @@ export function factTraceSink(run: TraceRun, spanId: string): FactGuardConfig["o
 const invalid = "invalid fact task";
 interface Gap { readonly gap: FactUnknownReason }
 interface Given { readonly value: FactValue }
-interface Answer extends Given { readonly readAt: bigint }
+interface Answer extends Given { readonly readAt: bigint; readonly arrivedAt: bigint }
 interface Check { readonly rule: FactRule; readonly given: Given | Gap; readonly answer: Answer | Gap }
 interface Outcome { readonly facts: readonly FactFinding[]; readonly refusal: FactRefusal | null }
 
@@ -113,8 +114,10 @@ function judge({ rule: { name, maxAgeSeconds }, given, answer }: Check, now: big
   const unknown = (reason: FactUnknownReason): FactFinding => Object.freeze({ name, status: "unknown", reason });
   if ("gap" in given) return unknown(given.gap);
   if ("gap" in answer) return unknown(answer.gap);
-  if (now - answer.readAt > maxAgeSeconds) return unknown("READ_STALE");
-  return Object.freeze({ name, status: given.value === answer.value ? "match" : "mismatch" });
+  const status = given.value === answer.value ? "match" : "mismatch";
+  // Only a match can grow old. A difference that a fresh read showed stands, however long the other sources take.
+  const at = status === "match" ? now : answer.arrivedAt;
+  return at - answer.readAt > maxAgeSeconds ? unknown("READ_STALE") : Object.freeze({ name, status });
 }
 
 /** Facts can only stop an action. The mandate guard exclusively decides permission. */
@@ -122,6 +125,7 @@ export class FactGuard {
   private readonly config: FactGuardConfig;
   private readonly rules: ReadonlyMap<string, readonly FactRule[]>;
   private readonly clock: () => bigint;
+  private readonly notAfter: bigint;
 
   constructor(config: FactGuardConfig) {
     const copy = { ...config };
@@ -133,7 +137,8 @@ export class FactGuard {
     if (digestKey.length !== 32) throw new TypeError("digest key must be 32 bytes");
     this.config = Object.freeze({ ...copy, policy, digestKey });
     this.rules = new Map(policy.actions.map(({ actionType, facts }) => [actionType, facts]));
-    this.clock = hostClock(copy.now);
+    this.clock = hostClock(this.config);
+    this.notAfter = copy.guard.mandate.validityWindow.notAfter;
   }
 
   private mac(domain: string, payload: unknown): string {
@@ -148,13 +153,13 @@ export class FactGuard {
       return { gap: "READ_FAILED" };
     }
     if (read == null) return { gap: "READ_MISSING" };
-    const now = this.clock();
+    const arrivedAt = this.clock();
     try {
       const row = snapshotRecord(read, ["recordId", "name", "source", "value", "readAt"], invalid);
       if (row.recordId !== recordId || row.name !== name || row.source !== source) return { gap: "READ_WRONG_ORIGIN" };
       const readAt = readTime(row.readAt);
-      if (readAt > now) return { gap: "READ_FROM_FUTURE" };
-      return { value: readFactValue(comparison, row.value), readAt };
+      if (readAt > arrivedAt) return { gap: "READ_FROM_FUTURE" };
+      return { value: readFactValue(comparison, row.value), readAt, arrivedAt };
     } catch {
       return { gap: "READ_MALFORMED" };
     }
@@ -179,11 +184,12 @@ export class FactGuard {
     const settle = async (last?: Outcome): Promise<Outcome> => {
       const now = this.clock();
       const facts = Object.freeze(checks.map(check => judge(check, now)));
-      if (last && facts.every((fact, i) => fact.status === last.facts[i]!.status)) return last;
       const refusal = !rules ? "ACTION_TYPE_UNDECLARED"
         : facts.some(fact => fact.status === "mismatch") ? "FACT_MISMATCH"
         : checks.some(({ given }) => "gap" in given) ? "FACT_VALUE_INVALID"
-        : facts.some((fact, i) => fact.status === "unknown" && rules[i]!.unknownBlocks) ? "FACT_UNKNOWN" : null;
+        : facts.some((fact, i) => fact.status === "unknown" && rules[i]!.unknownBlocks) ? "FACT_UNKNOWN"
+        : now >= this.notAfter ? "MANDATE_EXPIRED" : null;
+      if (last && !refusal && facts.every((fact, i) => fact.status === last.facts[i]!.status)) return last;
       await onEvent(Object.freeze({
         mandateCommitment, policyRef, actionType, actionMac, recordMac, evaluatedAt: now.toString(), refusal,
         facts: Object.freeze(checks.map(({ rule, given, answer }, i) => {

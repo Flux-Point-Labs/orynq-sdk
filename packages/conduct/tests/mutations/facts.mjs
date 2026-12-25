@@ -4,6 +4,9 @@ const invalidValue = '        : checks.some(({ given }) => "gap" in given) ? "FA
 const unread = '        : facts.some((fact, i) => fact.status === "unknown" && rules[i]!.unknownBlocks) ? "FACT_UNKNOWN"';
 const identical = "given.value === answer.value";
 
+const lateChange = "if (last && !refusal && facts.every((fact, i) => fact.status === last.facts[i]!.status))";
+const ended = 'now >= this.notAfter ? "MANDATE_EXPIRED"';
+
 const comparison = [
   ["FCT01_case_folded", "facts.ts", identical, "String(given.value).toLowerCase() === String(answer.value).toLowerCase()"],
   ["FCT02_trimmed", "facts.ts", identical, "String(given.value).trim() === String(answer.value).trim()"],
@@ -22,10 +25,10 @@ const reads = [
   ["FCT12_source", "facts.ts", " || row.source !== source", ""],
   ["FCT13_record", "facts.ts", "row.recordId !== recordId || ", ""],
   ["FCT14_name", "facts.ts", "row.name !== name || ", ""],
-  ["FCT15_future", "facts.ts", "if (readAt > now)", "if (false)"],
-  ["FCT16_future_now", "facts.ts", "if (readAt > now)", "if (readAt >= now)"],
-  ["FCT17_stale", "facts.ts", "if (now - answer.readAt > maxAgeSeconds)", "if (false)"],
-  ["FCT18_age_exclusive", "facts.ts", "now - answer.readAt > maxAgeSeconds", "now - answer.readAt >= maxAgeSeconds"],
+  ["FCT15_future", "facts.ts", "if (readAt > arrivedAt)", "if (false)"],
+  ["FCT16_future_now", "facts.ts", "if (readAt > arrivedAt)", "if (readAt >= arrivedAt)"],
+  ["FCT17_stale", "facts.ts", "at - answer.readAt > maxAgeSeconds", "false"],
+  ["FCT18_age_exclusive", "facts.ts", "at - answer.readAt > maxAgeSeconds", "at - answer.readAt >= maxAgeSeconds"],
   ["FCT19_reader_throws", "facts.ts", 'catch {\n      return { gap: "READ_FAILED" };', "catch (cause) {\n      throw cause;"],
   ["FCT20_malformed_throws", "facts.ts", 'catch {\n      return { gap: "READ_MALFORMED" };', "catch (cause) {\n      throw cause;"],
   ["FCT21_missing", "facts.ts", 'if (read == null) return { gap: "READ_MISSING" };\n', ""],
@@ -40,6 +43,8 @@ const values = [
   ["FCT27_missing_value", "facts.ts", "if (value == null)", "if (value === undefined)"],
   ["FCT28_malformed_value_throws", "facts.ts", 'catch {\n    return { gap: "VALUE_MALFORMED" };', "catch (cause) {\n    throw cause;"],
   ["FCT29_taken_late", "facts.ts", "({ ...item, answer:", "({ rule: item.rule, given: takeValue(item.rule, copy, values as object), answer:"],
+  ["FCT85_action_type_reread", "facts.ts", "readId(ids.actionType, invalid)", "readId(task.actionType, invalid)"],
+  ["FCT86_record_reread", "facts.ts", "readId(ids.recordId, invalid)", "readId(task.recordId, invalid)"],
   ["FCT30_action_reread", "facts.ts", "const copy = Object.freeze({ ...action });", "const copy = action;"],
   ["FCT31_returns_unchecked", "facts.ts", "Object.fromEntries(checks.map(({ rule, given }) => [rule.name, (given as Given).value]))", "{ ...values as object } as Record<string, FactValue>"],
 ];
@@ -58,13 +63,27 @@ const decision = [
   ["FCT70_charge_hidden", "facts.ts", 'last, copy.kind === "payment")', "last)"],
   ["FCT71_egress_charged", "facts.ts", 'last, copy.kind === "payment")', "last, true)"],
   ["FCT72_always_charged", "facts.ts", "charged = false", "charged = true"],
+  ["FCT73_denied_payment_charged", "facts.ts", "refuse(mandate.reason, checked)", 'refuse(mandate.reason, checked, copy.kind === "payment")'],
+  ["FCT74_refused_payment_charged", "facts.ts", "refuse(checked.refusal, checked)", 'refuse(checked.refusal, checked, copy.kind === "payment")'],
+  ["FCT75_action_type_trimmed", "facts.ts", "this.rules.get(actionType)", "this.rules.get(actionType.trim())"],
+  ["FCT76_action_type_case", "facts.ts", "this.rules.get(actionType)", "this.rules.get(actionType.toLowerCase())"],
+  ["FCT77_late_event_failure_ignored", "facts.ts", "await settle(checked)", "await settle(checked).catch(() => checked)"],
+  ["FCT78_late_change_hidden", "facts.ts", lateChange, lateChange.replace("every", "some")],
   ["FCT37_refusal_reaches_mandate", "facts.ts", "if (checked.refusal) return", "if (checked.refusal && !(await guard.enforceAsync(copy)).allowed) return"],
   ["FCT38_mandate_denial", "facts.ts", "if (!mandate.allowed)", "if (false)"],
   ["FCT39_mandate_uncharged", "facts.ts", "await guard.enforceAsync(copy)", "guard.evaluate(copy)"],
-  ["FCT40_stale_after_event", "facts.ts", "if (last && facts.every((fact, i) => fact.status === last.facts[i]!.status))", "if (last)"],
+  ["FCT40_stale_after_event", "facts.ts", lateChange, "if (last)"],
   ["FCT41_stale_after_mandate", "facts.ts", "await settle(checked)", "checked"],
   ["FCT42_event_not_awaited", "facts.ts", "await onEvent(", "void onEvent("],
-  ["FCT64_mismatch_goes_stale", "facts.ts", "return refusal ? { facts, refusal } : settle({ facts, refusal });", "return settle({ facts, refusal });"],
+];
+
+const time = [
+  ["FCT79_mismatch_ages", "facts.ts", 'status === "match" ? now : answer.arrivedAt', "now"],
+  ["FCT80_match_keeps", "facts.ts", 'status === "match" ? now : answer.arrivedAt', "answer.arrivedAt"],
+  ["FCT81_mandate_end_ignored", "facts.ts", ended, 'false ? "MANDATE_EXPIRED"'],
+  ["FCT82_mandate_end_exclusive", "facts.ts", ended, 'now > this.notAfter ? "MANDATE_EXPIRED"'],
+  ["FCT83_late_mandate_end_hidden", "facts.ts", "last && !refusal && ", "last && "],
+  ["FCT84_clock_forgets", "facts.ts", "const copy = Object.freeze({ ...action });", "const copy = Object.freeze({ ...action });\n    Object.assign(this, { clock: hostClock(this.config) });"],
 ];
 
 const policy = [
@@ -91,6 +110,7 @@ const evidence = [
   ["FCT60_plain_action", "facts.ts", 'this.mac("orynq:conduct:fact-action:v1", actionDigestHex(copy))', "actionDigestHex(copy)"],
   ["FCT61_raw_record", "facts.ts", 'this.mac("orynq:conduct:fact-record:v1", recordId)', "recordId"],
   ["FCT62_read_time", "facts.ts", '"gap" in answer ? null : answer.readAt.toString()', "null"],
+  ["FCT87_raw_payment", "facts.ts", "evaluatedAt: now.toString(), refusal,", "evaluatedAt: now.toString(), refusal, ...(copy.kind === \"payment\" ? { amount: copy.amount.toString(), counterparty: copy.counterparty } : {}),"],
   ["FCT63_event_open", "facts.ts", "return Object.freeze({ ...facts[i]!, valueMac:", "return ({ ...facts[i]!, valueMac:"],
 ];
 
@@ -98,7 +118,12 @@ const clock = [
   ["CLK01_backward", "clock.ts", "if (time < last)", "if (false)"],
   ["CLK02_not_kept", "clock.ts", "    last = time;\n", ""],
   ["CLK03_milliseconds", "clock.ts", "Math.floor(Date.now() / 1000)", "Date.now()"],
-  ["CLK04_restrictions_ignore_host", "restrictions.ts", "hostClock(copy.now)", "hostClock()"],
+  ["CLK04_restrictions_ignore_host", "restrictions.ts", "hostClock(this.config)", "hostClock({})"],
+  ["CLK05_facts_ignore_host", "facts.ts", "hostClock(this.config)", "hostClock({})"],
+  ["CLK08_facts_object_lost", "facts.ts", "hostClock(this.config)", "hostClock({ now: this.config.now })"],
+  ["CLK09_restrictions_object_lost", "restrictions.ts", "hostClock(this.config)", "hostClock({ now: this.config.now })"],
+  ["CLK06_object_lost", "clock.ts", "host.now()", "(0, host.now)()"],
+  ["CLK07_null_called", "clock.ts", "host.now ?", "host.now !== undefined ?"],
 ];
 
-export const factMutants = [...comparison, ...reads, ...values, ...decision, ...policy, ...evidence, ...clock];
+export const factMutants = [...comparison, ...reads, ...values, ...decision, ...time, ...policy, ...evidence, ...clock];
