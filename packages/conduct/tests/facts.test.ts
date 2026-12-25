@@ -23,20 +23,20 @@ describe("an instruction checked against pinned facts", () => {
     const { host, log, events } = setup();
     const facts = [matched("documentDate"), differs("recipient")];
     expect(await host.enforceAsync(mail, { ...task, values: { ...instructed, recipient: "anna@other.example" } }))
-      .toEqual({ allowed: false, reason: "FACT_MISMATCH", facts });
+      .toEqual({ allowed: false, reason: "FACT_MISMATCH", charged: false, facts });
     expect(log.history().events).toHaveLength(0);
     expect(events).toMatchObject([{ refusal: "FACT_MISMATCH", facts }]);
   });
 
   it("refuses a wrong date", async () => {
     expect(await setup().host.enforceAsync(mail, { ...task, values: { ...instructed, documentDate: "2026-12-02" } }))
-      .toEqual({ allowed: false, reason: "FACT_MISMATCH", facts: [differs("documentDate"), matched("recipient")] });
+      .toEqual({ allowed: false, reason: "FACT_MISMATCH", charged: false, facts: [differs("documentDate"), matched("recipient")] });
   });
 
   it("holds a read to its greatest age, inclusive", async () => {
     const at = (readAt: bigint) => setup({ facts: [recipient], readFact: r => read(r, { readAt }) }).host.enforceAsync(mail, task);
     expect(await at(NOW - 60n)).toMatchObject({ allowed: true });
-    expect(await at(NOW - 61n)).toEqual({ allowed: false, reason: "FACT_UNKNOWN", facts: [unknown("recipient", "READ_STALE")] });
+    expect(await at(NOW - 61n)).toEqual({ allowed: false, reason: "FACT_UNKNOWN", charged: false, facts: [unknown("recipient", "READ_STALE")] });
   });
 
   it.each<[string, string, () => unknown]>([
@@ -58,26 +58,46 @@ describe("an instruction checked against pinned facts", () => {
   ])("reports %s for %s, which blocks only if the policy says so", async (reason, _case, reader) => {
     const readFact = reader as () => FactRead;
     const facts = [unknown("recipient", reason)];
-    await expect(setup({ facts: [recipient], readFact }).host.enforceAsync(mail, task)).resolves.toEqual({ allowed: false, reason: "FACT_UNKNOWN", facts });
+    await expect(setup({ facts: [recipient], readFact }).host.enforceAsync(mail, task)).resolves.toEqual({ allowed: false, reason: "FACT_UNKNOWN", charged: false, facts });
     const lenient = setup({ facts: [{ ...recipient, unknownBlocks: false }], readFact });
     await expect(lenient.host.enforceAsync(mail, task)).resolves.toMatchObject({ allowed: true, facts });
   });
 
-  it("reports a missing or malformed value as unknown and never returns it as checked", async () => {
-    const lenient = { ...recipient, unknownBlocks: false };
-    for (const [value, reason] of [[undefined, "VALUE_MISSING"], [null, "VALUE_MISSING"], [" ", "VALUE_MALFORMED"], [{}, "VALUE_MALFORMED"]] as const) {
-      const facts = [unknown("recipient", reason)];
-      await expect(setup({ facts: [recipient] }).host.enforceAsync(mail, withValue("recipient", value))).resolves.toEqual({ allowed: false, reason: "FACT_UNKNOWN", facts });
-      await expect(setup({ facts: [lenient] }).host.enforceAsync(mail, withValue("recipient", value))).resolves.toEqual({ allowed: true, action: mail, values: {}, facts });
+  it.each<[FactRule["comparison"], unknown, unknown[]]>([
+    ["text", "Anna", [" ", 7n, "\ud800"]],
+    ["date", "2026-12-01", ["01.12.2026", "2026-02-30", "2026-12-01 "]],
+    ["integer", 7n, ["7", 7, -7n]],
+    ["digest", "a".repeat(64), ["A".repeat(64), "a".repeat(63)]],
+  ])("refuses a missing or malformed %s value even if unknown does not block", async (comparison, truth, malformed) => {
+    const cases = [[undefined, "VALUE_MISSING"], [null, "VALUE_MISSING"], ...malformed.map(value => [value, "VALUE_MALFORMED"] as const), [{}, "VALUE_MALFORMED"]] as const;
+    for (const unknownBlocks of [false, true]) {
+      for (const [value, reason] of cases) {
+        const { host, log, events } = setup({ facts: [{ ...recipient, comparison, unknownBlocks }], readFact: r => read(r, { value: truth }) });
+        const facts = [unknown("recipient", reason)];
+        await expect(host.enforceAsync(mail, withValue("recipient", value))).resolves.toEqual({ allowed: false, reason: "FACT_VALUE_INVALID", charged: false, facts });
+        expect(log.history().events).toHaveLength(0);
+        expect(events).toMatchObject([{ refusal: "FACT_VALUE_INVALID", facts }]);
+      }
     }
-    expect(await setup().host.enforceAsync(mail, { ...task, values: {} })).toMatchObject({ allowed: false, reason: "FACT_UNKNOWN" });
+    const absent = setup({ facts: [{ ...recipient, comparison, unknownBlocks: false }] });
+    await expect(absent.host.enforceAsync(mail, { ...task, values: {} })).resolves.toMatchObject({ allowed: false, reason: "FACT_VALUE_INVALID" });
   });
 
-  it("puts a mismatch before an unknown, blocking or not", async () => {
+  it("puts a mismatch before an invalid value and an invalid value before a failed read", async () => {
+    const rules = [recipient, { ...documentDate, unknownBlocks: false }];
+    expect(await setup({ facts: rules }).host.enforceAsync(mail, withValue("recipient", "anna@other.example"))).toEqual({
+      allowed: false, reason: "FACT_MISMATCH", charged: false, facts: [unknown("documentDate", "VALUE_MISSING"), differs("recipient")],
+    });
+    expect(await setup({ facts: rules, readFact: () => undefined }).host.enforceAsync(mail, withValue("recipient", instructed.recipient))).toEqual({
+      allowed: false, reason: "FACT_VALUE_INVALID", charged: false, facts: [unknown("documentDate", "VALUE_MISSING"), unknown("recipient", "READ_MISSING")],
+    });
+  });
+
+  it("puts a mismatch before a failed read, blocking or not", async () => {
     for (const unknownBlocks of [true, false]) {
-      const { host } = setup({ facts: [recipient, { ...documentDate, unknownBlocks }] });
-      expect(await host.enforceAsync(mail, withValue("recipient", "anna@other.example"))).toEqual({
-        allowed: false, reason: "FACT_MISMATCH", facts: [unknown("documentDate", "VALUE_MISSING"), differs("recipient")],
+      const { host } = setup({ facts: [recipient, { ...documentDate, unknownBlocks }], readFact: r => r.name === "recipient" ? read(r) : undefined });
+      expect(await host.enforceAsync(mail, { ...task, values: { ...instructed, recipient: "anna@other.example" } })).toEqual({
+        allowed: false, reason: "FACT_MISMATCH", charged: false, facts: [unknown("documentDate", "READ_MISSING"), differs("recipient")],
       });
     }
   });
@@ -85,7 +105,7 @@ describe("an instruction checked against pinned facts", () => {
   it("refuses an action type the policy does not declare without reading or charging anything", async () => {
     const readFact = vi.fn(() => undefined);
     const { host, log, events } = setup({ readFact });
-    expect(await host.enforceAsync(mail, { ...task, actionType: "send-invoice" })).toEqual({ allowed: false, reason: "ACTION_TYPE_UNDECLARED", facts: [] });
+    expect(await host.enforceAsync(mail, { ...task, actionType: "send-invoice" })).toEqual({ allowed: false, reason: "ACTION_TYPE_UNDECLARED", charged: false, facts: [] });
     expect(readFact).not.toHaveBeenCalled();
     expect(log.history().events).toHaveLength(0);
     expect(events).toMatchObject([{ actionType: "send-invoice", refusal: "ACTION_TYPE_UNDECLARED", facts: [] }]);
@@ -145,7 +165,7 @@ describe("one call with the mandate", () => {
   it("never allows what the mandate denies", async () => {
     const { host, log } = setup();
     expect(await host.enforceAsync({ ...mail, destination: "elsewhere.example" }, task)).toEqual({
-      allowed: false, reason: "EGRESS_NOT_ALLOWED", facts: [matched("documentDate"), matched("recipient")],
+      allowed: false, reason: "EGRESS_NOT_ALLOWED", charged: false, facts: [matched("documentDate"), matched("recipient")],
     });
     expect(log.history().events.map(e => e.type)).toEqual(["orynq.conduct.guard.denial.v1"]);
   });
@@ -190,7 +210,7 @@ describe("time between the read, the check and the dispatch", () => {
   it("refuses without charging if a read goes stale while its event is written", async () => {
     const { state, now } = clock();
     const { host, log, events } = setup({ facts: [recipient], now, onEvent: event => { events.push(event); state.at = NOW + 61n; } });
-    expect(await host.enforceAsync(mail, task)).toEqual({ allowed: false, reason: "FACT_UNKNOWN", facts: [unknown("recipient", "READ_STALE")] });
+    expect(await host.enforceAsync(mail, task)).toEqual({ allowed: false, reason: "FACT_UNKNOWN", charged: false, facts: [unknown("recipient", "READ_STALE")] });
     expect(events.map(e => [e.evaluatedAt, e.refusal])).toEqual([["7200", null], ["7261", "FACT_UNKNOWN"]]);
     expect(log.history().events).toHaveLength(0);
   });
@@ -198,8 +218,20 @@ describe("time between the read, the check and the dispatch", () => {
   it("refuses if a read goes stale while the mandate log is written", async () => {
     const { state, now } = clock();
     const kit = setup({ facts: [recipient], now, mandateSink: (event, previous) => { state.at = NOW + 61n; return kit.log.append(event, previous); } });
-    expect(await kit.host.enforceAsync(mail, task)).toMatchObject({ allowed: false, reason: "FACT_UNKNOWN" });
+    expect(await kit.host.enforceAsync(mail, task)).toMatchObject({ allowed: false, reason: "FACT_UNKNOWN", charged: false });
     expect(kit.events.map(e => e.refusal)).toEqual([null, "FACT_UNKNOWN"]);
+  });
+
+  it("tells the caller when a payment refused that late has already used its budget", async () => {
+    const { state, now } = clock();
+    const kit = setup({
+      facts: [{ ...recipient, name: "counterparty" }], actionType: "pay-invoice", now, readFact: r => read(r, { value: pay.counterparty }),
+      mandateSink: (event, previous) => { state.at = NOW + 61n; return kit.log.append(event, previous); },
+    });
+    expect(await kit.host.enforceAsync(pay, { ...task, actionType: "pay-invoice", values: {} })).toEqual({
+      allowed: false, reason: "FACT_UNKNOWN", charged: true, facts: [unknown("counterparty", "READ_STALE")],
+    });
+    expect(kit.guard.spentInWindow(NOW)).toBe(pay.amount);
   });
 
   it("records a read that went stale but does not block, and still decides by the policy", async () => {

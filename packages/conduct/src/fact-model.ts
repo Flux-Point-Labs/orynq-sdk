@@ -15,7 +15,7 @@ export interface FactRule {
   readonly source: string;
   readonly comparison: FactComparison;
   readonly maxAgeSeconds: bigint;
-  /** False lets the action pass when this fact cannot be established. A mismatch refuses in any case. */
+  /** False lets the action pass when the source gives no usable read. A mismatch or an invalid value always refuses. */
   readonly unknownBlocks: boolean;
 }
 

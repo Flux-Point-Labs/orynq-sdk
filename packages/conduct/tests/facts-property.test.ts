@@ -26,7 +26,7 @@ describe("fact check properties", () => {
     malformed: r => ({ ...r, value: 7 as never }), throwing: () => { throw new Error("offline"); },
   } satisfies Record<string, (read: FactRead) => FactRead | undefined>;
 
-  it("allows an action exactly when nothing differs and every blocking fact matches", async () => {
+  it("allows an action exactly when every value is given, nothing differs and every blocking fact matches", async () => {
     const fact = fc.record({ equal: fc.boolean(), given: fc.boolean(), unknownBlocks: fc.boolean(), fault: fc.constantFrom(...Object.keys(faults) as (keyof typeof faults)[]) });
     await fc.assert(fc.asyncProperty(fc.array(fact, { minLength: 1, maxLength: 5 }), async cases => {
       const facts = cases.map(({ unknownBlocks }, i): FactRule => ({ name: `f${i}`, source: "s", comparison: "text", maxAgeSeconds: 60n, unknownBlocks }));
@@ -35,7 +35,7 @@ describe("fact check properties", () => {
       const result = await host.enforceAsync(mail, { ...task, values });
       const expected = cases.map(c => !c.given || c.fault !== "none" ? "unknown" : c.equal ? "match" : "mismatch");
       expect(result.facts.map(f => f.status)).toEqual(expected);
-      expect(result.allowed).toBe(expected.every((status, i) => status === "match" || (status === "unknown" && !cases[i]!.unknownBlocks)));
+      expect(result.allowed).toBe(expected.every((status, i) => status === "match" || (status === "unknown" && cases[i]!.given && !cases[i]!.unknownBlocks)));
       expect(log.history().events).toHaveLength(result.allowed ? 1 : 0);
     }), { numRuns: 300 });
   });

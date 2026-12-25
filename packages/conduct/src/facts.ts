@@ -17,7 +17,7 @@ export type FactFinding = { readonly name: string } & (
   | { readonly status: "unknown"; readonly reason: FactUnknownReason }
 );
 
-export type FactRefusal = "FACT_MISMATCH" | "FACT_UNKNOWN" | "ACTION_TYPE_UNDECLARED";
+export type FactRefusal = "FACT_MISMATCH" | "FACT_VALUE_INVALID" | "FACT_UNKNOWN" | "ACTION_TYPE_UNDECLARED";
 
 /** Supplied by the host. Only `values` may repeat what the agent was told. */
 export interface FactTask {
@@ -73,7 +73,12 @@ export interface FactGuardConfig {
 export type FactEnforcement = { readonly facts: readonly FactFinding[] } & (
   /** Dispatch exactly this action with exactly these values. */
   | { readonly allowed: true; readonly action: GuardAction; readonly values: Readonly<Record<string, FactValue>> }
-  | { readonly allowed: false; readonly reason: FactRefusal | DenialReason }
+  | {
+      readonly allowed: false;
+      readonly reason: FactRefusal | DenialReason;
+      /** True if the mandate guard had already reserved this payment's budget. Another call reserves it again. */
+      readonly charged: boolean;
+    }
 );
 
 /** Use a regular trace separate from the mandate guard's replay stream. */
@@ -177,6 +182,7 @@ export class FactGuard {
       if (last && facts.every((fact, i) => fact.status === last.facts[i]!.status)) return last;
       const refusal = !rules ? "ACTION_TYPE_UNDECLARED"
         : facts.some(fact => fact.status === "mismatch") ? "FACT_MISMATCH"
+        : checks.some(({ given }) => "gap" in given) ? "FACT_VALUE_INVALID"
         : facts.some((fact, i) => fact.status === "unknown" && rules[i]!.unknownBlocks) ? "FACT_UNKNOWN" : null;
       await onEvent(Object.freeze({
         mandateCommitment, policyRef, actionType, actionMac, recordMac, evaluatedAt: now.toString(), refusal,
@@ -190,13 +196,16 @@ export class FactGuard {
       return refusal ? { facts, refusal } : settle({ facts, refusal });
     };
 
+    const refuse = (reason: FactRefusal | DenialReason, { facts }: Outcome, charged = false): FactEnforcement =>
+      Object.freeze({ allowed: false, reason, charged, facts });
+
     const checked = await settle();
-    if (checked.refusal) return Object.freeze({ allowed: false, reason: checked.refusal, facts: checked.facts });
+    if (checked.refusal) return refuse(checked.refusal, checked);
     const mandate = await guard.enforceAsync(copy);
-    if (!mandate.allowed) return Object.freeze({ allowed: false, reason: mandate.reason, facts: checked.facts });
-    const { facts, refusal } = await settle(checked);
-    if (refusal) return Object.freeze({ allowed: false, reason: refusal, facts });
-    return Object.freeze({ allowed: true, action: copy, facts,
-      values: Object.freeze(Object.fromEntries(checks.flatMap(({ rule, given }) => "gap" in given ? [] : [[rule.name, given.value]]))) });
+    if (!mandate.allowed) return refuse(mandate.reason, checked);
+    const last = await settle(checked);
+    if (last.refusal) return refuse(last.refusal, last, copy.kind === "payment");
+    return Object.freeze({ allowed: true, action: copy, facts: last.facts,
+      values: Object.freeze(Object.fromEntries(checks.map(({ rule, given }) => [rule.name, (given as Given).value]))) });
   }
 }

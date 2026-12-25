@@ -6,7 +6,7 @@ Start from the [host example](../README.md#check-an-instruction-against-pinned-f
 
 ## What it cannot see
 
-**An instruction that is wrong in a way nobody declared still passes.** The guard compares declared facts and nothing else. A task value with no fact is neither checked nor returned, so dispatch from the returned `values` and `action` only: a value you miss there is one nobody checked. In particular the guard cannot see:
+**An instruction that is wrong in a way nobody declared still passes.** The guard compares declared facts and nothing else. A task value with no fact is neither checked nor returned, so dispatch from the returned `values` and `action` only: a value you miss there is one nobody checked. To log such a value, compare the names in the instruction with those in `facts`, which lists every declared one whether the action was allowed or not, and write the rest to a private log of your own. In particular the guard cannot see:
 
 - whether the source itself is right, or whether its record changed after the read;
 - whether `recordId` is the record the principal meant. The right contact on the wrong account matches;
@@ -25,7 +25,7 @@ Each action type lists its facts, and each fact has these terms:
 | `source` | The source it must be read from. A read that names another one does not count. |
 | `comparison` | `text`, `date`, `integer` or `digest`, see below. |
 | `maxAgeSeconds` | The greatest age of the read, inclusive. |
-| `unknownBlocks` | Whether the action is refused if the fact cannot be established. |
+| `unknownBlocks` | Whether the action is refused if the source gives no usable read. It never excuses the instruction's own value, see below. |
 
 A policy without action types, an action type without facts and a repeated name are refused. An action type the policy does not declare is refused as `ACTION_TYPE_UNDECLARED`, without a read and without reaching the mandate guard. An action type that needs no fact check belongs on a direct `MandateGuard` call, a choice the host makes in its own code and never takes from the agent.
 
@@ -45,12 +45,20 @@ Every fact gets one result:
 | Result | When |
 | --- | --- |
 | `match` | A current read from the named source is identical to the value. |
-| `mismatch` | A current read differs. The action is refused whatever `unknownBlocks` says. |
+| `mismatch` | A current read differs. |
 | `unknown` | Anything else, with a reason: `VALUE_MISSING`, `VALUE_MALFORMED`, `READ_MISSING`, `READ_FAILED`, `READ_MALFORMED`, `READ_WRONG_ORIGIN`, `READ_FROM_FUTURE` or `READ_STALE`. |
 
 A mismatch may look identical on screen. Show both values with their code points before anyone overrides it.
 
-Set `unknownBlocks: false` only for a fact you can do without. Whoever writes the instruction can then turn a mismatch into an unknown by leaving the value out or giving it in another form. Such a value is absent from the returned `values`, and `facts` always lists what was not established.
+The results decide the action in this order, and `reason` names the first that applies:
+
+| Reason | When |
+| --- | --- |
+| `FACT_MISMATCH` | A fact is a mismatch. |
+| `FACT_VALUE_INVALID` | The instruction leaves out a declared value or gives it in the wrong form. |
+| `FACT_UNKNOWN` | A fact with `unknownBlocks: true` has no usable read. |
+
+A mismatch and an invalid value always refuse. The instructed side controls its own values, so `unknownBlocks` does not apply to them. An invalid value was not compared, so its result is `unknown` and not `mismatch`; `facts` names it with its reason. `unknownBlocks: false` covers the read alone, every reason that starts with `READ_`. The value then passes unchecked, and `facts` says so.
 
 A source should answer with nothing if it has no value. A placeholder such as `n/a` on both sides is a match.
 
@@ -75,9 +83,9 @@ Return nothing if the source has no value. A thrown error is `READ_FAILED`; log 
 
 `enforceAsync(action, task)` takes the action and every value once, then reads all facts, compares them, records the event and only then asks the mandate guard. Refused facts charge no budget. A fact check never allows what the mandate denies.
 
-The age of every read is judged again after each write, including the mandate guard's own. If a blocking fact went stale meanwhile, a second event records it and the action is refused. A payment refused at that late point stays charged, as after a crash between authorization and execution. The answer therefore holds at the clock reading just before it is returned. The library cannot see further: dispatch at once, with the returned objects, and ask again rather than keep an old answer. If a source can change between read and dispatch and that matters, lock the record or make the send conditional on its version.
+The age of every read is judged again after each write, including the mandate guard's own. If a blocking fact went stale meanwhile, a second event records it and the action is refused. A payment refused at that late point stays charged, as after a crash between authorization and execution, and the answer says `charged: true`. No money has moved, but a second call reserves the budget a second time. Every other refusal says `charged: false`. An allowed answer holds at the clock reading just before it is returned. The library cannot see further: dispatch at once, with the returned objects, and ask again rather than keep an old answer. If a source can change between read and dispatch and that matters, lock the record or make the send conditional on its version.
 
-An exception is not a permission. A clock that runs backward, a failed event sink and an invalid task all throw. A mandate guard decides one action at a time, so serialize the calls that share one.
+An exception is not a permission. A clock that runs backward, a failed event sink and an invalid task all throw. An exception does not say whether a payment was charged: look at the mandate log before you call again. A mandate guard decides one action at a time, so serialize the calls that share one.
 
 ## The event
 

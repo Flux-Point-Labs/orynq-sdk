@@ -222,7 +222,7 @@ const sent = await instruct("anna@client.example");
 if (sent.allowed) console.log("send to", sent.values.recipient); // Dispatch the returned values, not the instruction.
 ```
 
-Missing, stale or failed reads are `unknown`, never a match, and the policy says whether they block. Only declared facts are checked: an instruction that is wrong in a way nobody declared still passes. See [facts, readers and what to keep out of the agent's reach](docs/facts.md).
+Missing, stale or failed reads are `unknown`, never a match, and the policy says whether they block. A declared value the instruction leaves out or garbles always refuses. Only declared facts are checked: an instruction that is wrong in a way nobody declared still passes. See [facts, readers and what to keep out of the agent's reach](docs/facts.md).
 
 ## Check a restriction before honoring it
 

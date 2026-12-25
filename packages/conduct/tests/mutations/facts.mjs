@@ -1,10 +1,7 @@
 // [name, file, from, to]: `from` must match exactly once in packages/conduct/src/<file>.
-const refusal = `!rules ? "ACTION_TYPE_UNDECLARED"
-        : facts.some(fact => fact.status === "mismatch") ? "FACT_MISMATCH"
-        : facts.some((fact, i) => fact.status === "unknown" && rules[i]!.unknownBlocks) ? "FACT_UNKNOWN" : null;`;
-const unknownFirst = `!rules ? "ACTION_TYPE_UNDECLARED"
-        : facts.some((fact, i) => fact.status === "unknown" && rules[i]!.unknownBlocks) ? "FACT_UNKNOWN"
-        : facts.some(fact => fact.status === "mismatch") ? "FACT_MISMATCH" : null;`;
+const mismatch = '        : facts.some(fact => fact.status === "mismatch") ? "FACT_MISMATCH"\n';
+const invalidValue = '        : checks.some(({ given }) => "gap" in given) ? "FACT_VALUE_INVALID"\n';
+const unread = '        : facts.some((fact, i) => fact.status === "unknown" && rules[i]!.unknownBlocks) ? "FACT_UNKNOWN"';
 const identical = "given.value === answer.value";
 
 const comparison = [
@@ -44,7 +41,7 @@ const values = [
   ["FCT28_malformed_value_throws", "facts.ts", 'catch {\n    return { gap: "VALUE_MALFORMED" };', "catch (cause) {\n    throw cause;"],
   ["FCT29_taken_late", "facts.ts", "({ ...item, answer:", "({ rule: item.rule, given: takeValue(item.rule, copy, values as object), answer:"],
   ["FCT30_action_reread", "facts.ts", "const copy = Object.freeze({ ...action });", "const copy = action;"],
-  ["FCT31_returns_unchecked", "facts.ts", 'Object.fromEntries(checks.flatMap(({ rule, given }) => "gap" in given ? [] : [[rule.name, given.value]]))', "{ ...values as object } as Record<string, FactValue>"],
+  ["FCT31_returns_unchecked", "facts.ts", "Object.fromEntries(checks.map(({ rule, given }) => [rule.name, (given as Given).value]))", "{ ...values as object } as Record<string, FactValue>"],
 ];
 
 const decision = [
@@ -52,7 +49,15 @@ const decision = [
   ["FCT33_unknown_passes", "facts.ts", "rules[i]!.unknownBlocks", "false"],
   ["FCT34_unknown_blocks", "facts.ts", " && rules[i]!.unknownBlocks", ""],
   ["FCT35_undeclared_passes", "facts.ts", '!rules ? "ACTION_TYPE_UNDECLARED"', '!rules ? null'],
-  ["FCT36_unknown_first", "facts.ts", refusal, unknownFirst],
+  ["FCT36_unread_first", "facts.ts", mismatch + invalidValue + unread, `${unread}\n${mismatch}${invalidValue.trimEnd()}`],
+  ["FCT65_invalid_value_passes", "facts.ts", invalidValue, ""],
+  ["FCT66_invalid_value_optional", "facts.ts", '"gap" in given) ? "FACT_VALUE_INVALID"', '"gap" in given && rules.every(rule => rule.unknownBlocks)) ? "FACT_VALUE_INVALID"'],
+  ["FCT67_missing_value_passes", "facts.ts", '"gap" in given) ? "FACT_VALUE_INVALID"', '"gap" in given && given.gap !== "VALUE_MISSING") ? "FACT_VALUE_INVALID"'],
+  ["FCT68_malformed_value_passes", "facts.ts", '"gap" in given) ? "FACT_VALUE_INVALID"', '"gap" in given && given.gap !== "VALUE_MALFORMED") ? "FACT_VALUE_INVALID"'],
+  ["FCT69_invalid_value_first", "facts.ts", mismatch + invalidValue, invalidValue + mismatch],
+  ["FCT70_charge_hidden", "facts.ts", 'last, copy.kind === "payment")', "last)"],
+  ["FCT71_egress_charged", "facts.ts", 'last, copy.kind === "payment")', "last, true)"],
+  ["FCT72_always_charged", "facts.ts", "charged = false", "charged = true"],
   ["FCT37_refusal_reaches_mandate", "facts.ts", "if (checked.refusal) return", "if (checked.refusal && !(await guard.enforceAsync(copy)).allowed) return"],
   ["FCT38_mandate_denial", "facts.ts", "if (!mandate.allowed)", "if (false)"],
   ["FCT39_mandate_uncharged", "facts.ts", "await guard.enforceAsync(copy)", "guard.evaluate(copy)"],
