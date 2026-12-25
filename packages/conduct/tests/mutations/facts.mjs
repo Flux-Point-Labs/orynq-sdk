@@ -29,6 +29,8 @@ const reads = [
   ["FCT16_future_now", "facts.ts", "if (readAt > arrivedAt)", "if (readAt >= arrivedAt)"],
   ["FCT17_stale", "facts.ts", "at - answer.readAt > maxAgeSeconds", "false"],
   ["FCT18_age_exclusive", "facts.ts", "at - answer.readAt > maxAgeSeconds", "at - answer.readAt >= maxAgeSeconds"],
+  ["FCT88_direct_answer_waits", "facts.ts", 'if (typeof (read as PromiseLike<unknown> | null | undefined)?.then === "function")', "if (true)"],
+  ["FCT89_waited_answer_dated_late", "facts.ts", "read = await read;", "read = await Promise.resolve(read).then(later => later);"],
   ["FCT19_reader_throws", "facts.ts", 'catch {\n      return { gap: "READ_FAILED" };', "catch (cause) {\n      throw cause;"],
   ["FCT20_malformed_throws", "facts.ts", 'catch {\n      return { gap: "READ_MALFORMED" };', "catch (cause) {\n      throw cause;"],
   ["FCT21_missing", "facts.ts", 'if (read == null) return { gap: "READ_MISSING" };\n', ""],
@@ -83,6 +85,12 @@ const time = [
   ["FCT81_mandate_end_ignored", "facts.ts", ended, 'false ? "MANDATE_EXPIRED"'],
   ["FCT82_mandate_end_exclusive", "facts.ts", ended, 'now > this.notAfter ? "MANDATE_EXPIRED"'],
   ["FCT83_late_mandate_end_hidden", "facts.ts", "last && !refusal && ", "last && "],
+  ["FCT90_early_end_charged", "facts.ts", "refuse(checked.refusal, checked)", 'refuse(checked.refusal, checked, checked.refusal === "MANDATE_EXPIRED" && copy.kind === "payment")'],
+  ["FCT91_end_before_facts", "facts.ts", '!rules ? "ACTION_TYPE_UNDECLARED"', `${ended} : !rules ? "ACTION_TYPE_UNDECLARED"`],
+  ["FCT92_end_before_mismatch", "facts.ts", mismatch, `        : ${ended}\n${mismatch}`],
+  ["FCT93_end_before_invalid_value", "facts.ts", invalidValue, `        : ${ended}\n${invalidValue}`],
+  ["FCT94_end_before_unread", "facts.ts", unread, `        : ${ended}\n${unread}`],
+  ["FCT95_window_error_renamed", "guard.ts", "must be in the guard clock's current window", "must be in the current window"],
   ["FCT84_clock_forgets", "facts.ts", "const copy = Object.freeze({ ...action });", "const copy = Object.freeze({ ...action });\n    Object.assign(this, { clock: hostClock(this.config) });"],
 ];
 

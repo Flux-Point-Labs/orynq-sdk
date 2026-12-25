@@ -86,6 +86,29 @@ describe("a host that copies the README", () => {
     expect(await run(first + usual, today)).toEqual([paid, [false, [{ name: "recipient", status: "mismatch" }]], ["send to", "anna@client.example"]]);
   });
 
+  it.each<[string, string, Record<string, string>, unknown[]]>([
+    ["the facts refuse the payment", "", { "amount: 6_000_000n, counterparty": "amount: 7_000_000n, counterparty" }, ["not sent", "FACT_MISMATCH", 0n]],
+    ["a restriction binds before the reads", "", { "[unsourced]": "[ruled()]" }, ["not sent", "RESTRICTED", 0n]],
+    ["a read goes stale after the budget was used", "", { "invoiceLog.append(event, previous)": "(wait(61), invoiceLog.append(event, previous))" }, ["ask a person", "FACT_UNKNOWN", 6_000_000n]],
+    ["a ruling arrives during the reads", "during = ruled;", { "[unsourced]": "[proposal]" }, ["ask a person", "RESTRICTED", 6_000_000n]],
+  ])("sees from `pay` whether the budget was used if %s", async (_when, before, edits, output) => {
+    const principal = `
+import { statementDigest } from "@fluxpointstudios/orynq-sdk-conduct";
+const statement = { statementId: "p1", wordsDigest: statementDigest("Hold this payment.") };
+const terms = { restrictionId: "review-2", effect: "hold", scope: [{ action: "payment", target: "supplier", lane: "purchasing" }], notAfter: unixSeconds() + 60n } as const;
+const proposal: Restriction = { ...terms, authorDid: mandate.agentDid, basis: { kind: "principal", ...statement } };
+let rulings: MemoryRulingLog;
+let during = (): unknown => undefined;
+const ruled = () => { if (rulings.read().length === 0) rulings.append({ kind: "grant", ...terms, ...statement }); return proposal; };
+${before}
+`;
+    const example = surround(bothGuards, {
+      "rulings: new MemoryRulingLog(": "rulings: rulings = new MemoryRulingLog(",
+      "const value = invoices.get(": "during(); const value = invoices.get(", ...edits,
+    });
+    expect(await run(first + principal + example, today)).toEqual([paid, output]);
+  });
+
   it("keeps the mandate, the budget and the policy pin across a restart", async () => {
     vi.stubGlobal("savedLog", new MemoryGuardLog());
     const durable = surround(first, { "new MemoryGuardLog()": "savedLog" });

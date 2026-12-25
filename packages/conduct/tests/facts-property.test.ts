@@ -40,15 +40,17 @@ describe("fact check properties", () => {
     }), { numRuns: 300 });
   });
 
-  it("lets slow sources age a match, never a mismatch that a fresh read showed", async () => {
+  it("lets sources that wait or block age a match, never a mismatch that a fresh read showed", async () => {
     const source = fc.record({ equal: fc.boolean(), unknownBlocks: fc.boolean(), delay: fc.bigInt({ min: 0n, max: 80n }), age: fc.bigInt({ min: 0n, max: 80n }) });
-    await fc.assert(fc.asyncProperty(fc.array(source, { minLength: 1, maxLength: 5 }), async sources => {
+    await fc.assert(fc.asyncProperty(fc.array(source, { minLength: 1, maxLength: 5 }), fc.boolean(), async (sources, blocking) => {
       let at = NOW;
       let previous: Promise<unknown> = Promise.resolve();
       const facts = sources.map(({ unknownBlocks }, i): FactRule => ({ name: `f${i}`, source: "s", comparison: "text", maxAgeSeconds: 60n, unknownBlocks }));
       const { host } = setup({ facts, now: () => at, readFact: r => {
         const { delay, age } = sources[Number(r.name.slice(1))]!;
-        const answer = previous.then(() => { at += delay; return { ...r, value: "right", readAt: at - age }; });
+        const work = () => { at += delay; return { ...r, value: "right", readAt: at - age }; };
+        if (blocking) return work();
+        const answer = previous.then(work);
         previous = answer.then(() => new Promise(resolve => { setImmediate(resolve); }));
         return answer;
       } });

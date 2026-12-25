@@ -78,7 +78,11 @@ Tell the agent that the action was refused, and send the findings to a person. T
 
 `readFact` receives `recordId`, `name` and `source`, never the instructed value. It returns exactly `{ recordId, name, source, value, readAt }`. Fill in the identity where the value is read. Copying it from the request would hide a mixed-up batch or cache. `readAt` is the host clock from before the source was asked. A cached answer keeps its original `readAt`.
 
-Return nothing if the source has no value. A thrown error is `READ_FAILED`; log its cause in the reader, since the finding and the event leave it out. Give every reader a timeout: the guard waits for all of them, and one that never answers holds the action without a result.
+Return nothing if the source has no value. A thrown error is `READ_FAILED`; log its cause in the reader, since the finding and the event leave it out.
+
+**Give every reader a timeout** below the smallest `maxAgeSeconds`. The guard waits for all of them, and one that never answers holds the action without a result. If restrictions apply to the action too, both [restriction checks](#facts-and-restrictions-on-one-action) need a timeout as well.
+
+**Do not block the process in a reader**, for example with a synchronous database driver, a child process that is waited for or the parsing of a large file. An answer that the reader returns directly is taken and dated at once. An answer behind a promise is dated when the process gets to it, which it cannot do while another reader blocks. A mismatch may then count as stale on arrival, and with `unknownBlocks: false` the action would pass.
 
 ## Order and time
 
@@ -88,21 +92,23 @@ Return nothing if the source has no value. A thrown error is `READ_FAILED`; log 
 
 Time passes while the sources answer and the logs are written. The guard looks at its clock when each read arrives, before it records an event and again after each write, including the mandate guard's own:
 
-- **A read grows old.** A match becomes `READ_STALE`, so one slow source can expire the others. A mismatch stays a mismatch, with `unknownBlocks: false` as well. A blocking fact that went stale refuses the action. If that happens after the first event, a second event records it. Read again, and give slow sources a timeout below the smallest `maxAgeSeconds`.
+- **A read grows old.** A match becomes `READ_STALE`, so one slow source can expire the others. A mismatch stays a mismatch, with `unknownBlocks: false` as well. A blocking fact that went stale refuses the action. If that happens after the first event, a second event records it. Read again.
 - **The mandate ends.** The action is refused as `MANDATE_EXPIRED`, even if the mandate guard decides on a sample from before the reads. Another call cannot help. The principal has to issue a new mandate.
-- **The spend window changes.** The mandate guard counts a payment in the window of the action's timestamp. If its clock is live, it throws because the timestamp lies in the last window. Nothing is charged at that point: take a new timestamp and call again. If it shares one sample with the action, as in the README, the payment counts in the window of the sample, and the money may leave shortly after the next window has begun. Take the sample right before the call. A timeout for the readers bounds how late that can be.
+- **The spend window changes.** The mandate guard counts a payment in the window of the action's timestamp, and takes no action from an earlier window than its clock's. If its clock is live and the window changes during the reads, it throws an `Error` with the message `action timestamp must be in the guard clock's current window`, for every kind of action. The mandate guard has recorded and charged nothing by then: take a new timestamp and call again. If it shares one sample with the action, as in the README, the payment counts in the window of the sample, and the money may leave after the next window has begun. Take the sample right before the call. Everything between the sample and the dispatch adds to that delay: the readers, the event sinks, the mandate log and both restriction checks. Only a timeout on each of them bounds it.
 
 A payment refused after the mandate guard has allowed it stays charged, as after a crash between authorization and execution, and the answer says `charged: true`. No money has moved, but a second call reserves the budget a second time. Every other refusal says `charged: false`. An allowed answer holds at the clock reading just before it is returned. The library cannot see further: dispatch at once, with the returned objects, and ask again rather than keep an old answer. If a source can change between read and dispatch and that matters, lock the record or make the send conditional on its version.
 
-An exception is not a permission. A clock that runs backward, a failed event sink and an invalid task all throw. Apart from the window case above, an exception does not say whether a payment was charged: look at the mandate log before you call again. A mandate guard decides one action at a time, so serialize the calls that share one.
+An exception is not a permission. A clock that runs backward, a failed event sink and an invalid task all throw. In general an exception does not say whether a payment was charged, so look at the mandate log before you call again. Only the window error quoted above is always thrown before the charge. A mandate guard decides one action at a time, so serialize the calls that share one.
 
 ## Facts and restrictions on one action
 
 `FactGuard.enforceAsync` and `RestrictionGuard.enforceAsync` both ask the mandate guard, and each of them charges a payment it lets through. Use only one of them for an action. If both guards apply, take this order:
 
-1. `evaluateRestriction` for every open proposal. It records the check and charges nothing.
+1. `evaluateRestriction` for every open proposal. It records the check and charges nothing. If it runs out of time, start again with a new timestamp.
 2. `FactGuard.enforceAsync`, the only call that asks the mandate guard.
-3. `evaluateRestriction` again right before the dispatch, since a ruling can arrive while the sources are read. If a restriction binds now, do not dispatch. The budget stays used.
+3. `evaluateRestriction` again right before the dispatch, since a ruling can arrive while the sources are read. If a restriction binds now or the check runs out of time, do not dispatch. The budget stays used.
+
+Both checks read the rulings and write an event, so give each a timeout. The first one delays the payment after its timestamp was taken. During the second one the reads grow older and the mandate may end, and nothing looks at them again before the dispatch, so keep it short.
 
 This example continues the first example of the [README](../README.md).
 
@@ -144,7 +150,9 @@ const factGuard = new FactGuard({
   },
 });
 
-async function pay(recordId: string, terms: Omit<PaymentAction, "kind" | "timestamp">, proposals: readonly Restriction[]) {
+type Outcome = { readonly sent: boolean; readonly charged: boolean; readonly reason?: string };
+
+async function pay(recordId: string, terms: Omit<PaymentAction, "kind" | "timestamp">, proposals: readonly Restriction[]): Promise<Outcome> {
   clock = unixSeconds(); // One sample for the action and the mandate guard. The other guards read the time themselves.
   const payment: PaymentAction = { kind: "payment", ...terms, timestamp: clock };
   const work = { subject: { action: "payment", target: payment.counterparty, lane: "purchasing" }, actionDigest: actionDigestHex(payment) };
@@ -152,17 +160,23 @@ async function pay(recordId: string, terms: Omit<PaymentAction, "kind" | "timest
     for (const proposal of proposals) if ((await restrictionGuard.evaluateRestriction(proposal, work)).binding) return true;
     return false;
   };
-  if (await held()) return "held";
+  if (await held()) return { sent: false, charged: false, reason: "RESTRICTED" };
   const result = await factGuard.enforceAsync(payment, { actionType: "pay-invoice", recordId, values: {} });
-  if (!result.allowed) return result.reason;
-  if (await held()) return "held after the budget was used";
-  return "sent"; // Execute result.action here.
+  if (!result.allowed) return { sent: false, charged: result.charged, reason: result.reason };
+  if (await held()) return { sent: false, charged: true, reason: "RESTRICTED" };
+  // Execute result.action here.
+  return { sent: true, charged: true };
 }
 
 const unsourced: Restriction = { restrictionId: "review-2", authorDid: mandate.agentDid, effect: "hold",
   scope: [{ action: "payment", target: "supplier", lane: "purchasing" }], basis: null, notAfter: clock + 60n };
 const outcome = await pay("invoice-1", { asset: "lovelace", amount: 6_000_000n, counterparty: "supplier" }, [unsourced]);
-console.log(outcome, invoiceGuard.spentInWindow(clock)); // sent, and 6 ADA of the budget used once.
+const spent = invoiceGuard.spentInWindow(clock);
+if (outcome.sent) console.log("sent", spent); // 6 ADA of the budget, used once.
+// No money has moved, but the budget is used, and another call would use it again. Never retry this by itself.
+else if (outcome.charged) console.log("ask a person", outcome.reason, spent);
+// The budget is untouched. The payment may be tried again once the reason is gone.
+else console.log("not sent", outcome.reason, spent);
 ```
 
 ## The event

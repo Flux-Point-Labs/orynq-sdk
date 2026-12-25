@@ -148,7 +148,9 @@ export class FactGuard {
   private async ask({ name, source, comparison }: FactRule, recordId: string): Promise<Answer | Gap> {
     let read: unknown;
     try {
-      read = await this.config.readFact(Object.freeze({ recordId, name, source }));
+      read = this.config.readFact(Object.freeze({ recordId, name, source }));
+      // An await lets the other readers run first, and one that blocks the process would age a direct answer.
+      if (typeof (read as PromiseLike<unknown> | null | undefined)?.then === "function") read = await read;
     } catch {
       return { gap: "READ_FAILED" };
     }
