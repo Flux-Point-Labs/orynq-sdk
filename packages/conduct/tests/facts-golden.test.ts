@@ -20,6 +20,13 @@ describe("fact known answers computed in Python", () => {
     expect(factPolicyCommitment(parsed)).toBe(commitment);
   });
 
+  it("documents the first policy as its worked example", () => {
+    const { canonical, commitment } = vectors.policies[0]!;
+    const document = readFileSync(new URL("../docs/facts.md", import.meta.url), "utf8");
+    expect(document).toContain(`\n${canonical}\n`);
+    expect(document).toContain(`is \`${commitment}\``);
+  });
+
   it("event: the keyed digests of the record, the action and each value", async () => {
     const { keyHex, recordMac, actionMac, values } = vectors.event;
     const typed = Object.fromEntries(values.map(({ name, comparison, value }) => [name, comparison === "integer" ? BigInt(value) : value]));

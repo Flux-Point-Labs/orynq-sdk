@@ -13,11 +13,11 @@ import {
 } from "@fluxpointstudios/orynq-sdk-conduct";
 
 const unixSeconds = () => BigInt(Math.floor(Date.now() / 1000));
-let clock = unixSeconds();
 const counterparties = ["supplier"];
+// The principal issues a mandate once. The host stores it and loads the same one after every restart.
 const mandate: MandateV1 = {
   schemaVersion: 1n,
-  mandateId: new Uint8Array(16).fill(1), // Use a fresh principal-chosen ID in production.
+  mandateId: new Uint8Array(16).fill(1), // In production a random ID that the principal chose when issuing it.
   principalDid: "did:key:z123456789",
   agentDid: "did:key:z987654321",
   didFormatVersion: 0n,
@@ -25,7 +25,7 @@ const mandate: MandateV1 = {
   counterpartyAllowlistRoot: buildAllowlistRoot(counterparties),
   egressPolicy: { mode: 0n, allowlistRoot: new Uint8Array(32) },
   approvedMeasurementSetRoot: new Uint8Array(32),
-  validityWindow: { notBefore: clock, notAfter: clock + 86_400n }, // One day.
+  validityWindow: { notBefore: 1_790_000_000n, notAfter: 5_000_000_000n }, // Fixed. A real mandate ends sooner.
   disclosurePolicy: { committeeId: "example", threshold: 2n, committeeSize: 3n },
 };
 
@@ -33,6 +33,7 @@ const log = new MemoryGuardLog(); // Stand-in for a durable log with the same ap
 const run = await createTrace({ agentId: "agent-1" });
 const span = addSpan(run, { name: "payments" });
 const recordTrace = processTraceSink(run, span.id);
+let clock = unixSeconds();
 const guard = new MandateGuard({
   mandate,
   counterpartyAllowlist: counterparties,
@@ -52,6 +53,8 @@ const decision = await guard.enforceAsync({
 // Execute the payment only when decision.allowed is true.
 console.log(decision.allowed, run.events.length, guard.head);
 ```
+
+Every field of a mandate is part of its commitment. A mandate built again at each start with another window or ID is another mandate: it does not fit the event log or a pinned policy, and with a log of its own its budget starts from zero.
 
 The example DIDs satisfy the schema pattern; they are not verified identities. The zero measurement root makes no hardware-attestation claim. `MemoryGuardLog` forgets everything when the process exits, so a production host replaces it with durable storage that implements the [event sink contract](#accounting-state-and-the-event-sink).
 
@@ -197,25 +200,32 @@ const factPolicy: FactPolicy = {
 };
 const factPolicyRef = factPolicyCommitment(factPolicy);
 
-// Stand-ins for the systems of record. Each read names what was read, where and when.
-const readings = [
-  { recordId: "case-7", source: "account", name: "recipient", value: "anna@client.example", readAt: clock },
-  { recordId: "case-7", source: "document", name: "documentDate", value: "2026-12-01", readAt: clock },
+// Stand-ins for the systems of record. Each row names the record, the source and the fact it holds.
+const rows = [
+  { recordId: "case-7", source: "account", name: "recipient", value: "anna@client.example" },
+  { recordId: "case-7", source: "document", name: "documentDate", value: "2026-12-01" },
 ];
 const factTrace = await createTrace({ agentId: mandate.agentDid });
 const facts = new FactGuard({
-  guard: mailGuard, policy: factPolicy, policyRef: factPolicyRef, now: () => clock,
+  guard: mailGuard, policy: factPolicy, policyRef: factPolicyRef,
+  now: unixSeconds, // Live, so that a read can grow old while a source or a log is slow. Never the sample in `clock`.
   digestKey: randomBytes(32), // Keep one per deployment, apart from the trace.
-  readFact: ({ recordId, source, name }) =>
-    readings.find(r => r.recordId === recordId && r.source === source && r.name === name),
+  async readFact({ recordId, source, name }) {
+    const readAt = unixSeconds(); // Before the source is asked.
+    const row = rows.find(r => r.recordId === recordId && r.source === source && r.name === name);
+    return row && { ...row, readAt };
+  },
   onEvent: factTraceSink(factTrace, addSpan(factTrace, { name: "fact checks" }).id),
 });
 
 // The host sets the action, its type and the record. Only the values come from the instruction.
-const instruct = (recipient: string) => facts.enforceAsync(
-  { kind: "egress", destination: "mail.example", timestamp: clock },
-  { actionType: "send-document", recordId: "case-7", values: { recipient, documentDate: "2026-12-01" } },
-);
+const instruct = (recipient: string) => {
+  clock = unixSeconds(); // One sample stamps the action and decides the mandate.
+  return facts.enforceAsync(
+    { kind: "egress", destination: "mail.example", timestamp: clock },
+    { actionType: "send-document", recordId: "case-7", values: { recipient, documentDate: "2026-12-01" } },
+  );
+};
 
 const stopped = await instruct("anna@another-client.example");
 console.log(stopped.allowed, stopped.facts.filter(fact => fact.status !== "match")); // false, recipient: mismatch
@@ -223,7 +233,7 @@ const sent = await instruct("anna@client.example");
 if (sent.allowed) console.log("send to", sent.values.recipient); // Dispatch the returned values, not the instruction.
 ```
 
-Missing, stale or failed reads are `unknown`, never a match, and the policy says whether they block. A declared value the instruction leaves out or garbles always refuses. Only declared facts are checked: an instruction that is wrong in a way nobody declared still passes. See [facts, readers and what to keep out of the agent's reach](docs/facts.md).
+Missing, stale or failed reads are `unknown`, never a match, and the policy says whether they block. A declared value the instruction leaves out or garbles always refuses. Only declared facts are checked: an instruction that is wrong in a way nobody declared still passes. See [facts, readers and what to keep out of the agent's reach](docs/facts.md). If restrictions apply to the same action, follow [the order for both guards](docs/facts.md#facts-and-restrictions-on-one-action), which charges a payment once.
 
 ## Check a restriction before honoring it
 
@@ -245,7 +255,7 @@ const audit = await createTrace({ agentId: mandate.agentDid });
 const auditSpan = addSpan(audit, { name: "restriction checks" });
 const record = restrictionTraceSink(audit, auditSpan.id);
 const host = new RestrictionGuard({
-  guard, policy, policyRef, now: () => clock,
+  guard, policy, policyRef, now: unixSeconds,
   rulings: { read: () => writer.read(), currentHead: () => writer.currentHead() },
   async onEvent(event) {
     await record(event);
@@ -273,7 +283,7 @@ console.log(await host.evaluateRestriction(sourced, work)); // RESTRICTION_SUPER
 const idleSince = clock - 300n; // From the host's progress ledger.
 console.log("idle violation", await host.checkIdle(work, idleSince, 300n, []));
 
-// Use this in place of a direct guard.enforceAsync call. Do not charge the action a second time.
+// Use this in place of a direct guard.enforceAsync or FactGuard.enforceAsync call. Each of them charges the action.
 const result = await host.enforceAsync(action, subject.lane, [{ restriction: sourced, heldSince: clock - 10n }]);
 if (result.held) console.log("Held by a binding restriction");
 else if (!result.mandate.allowed) console.log(result.mandate.reason); // The earlier payment already consumed budget.

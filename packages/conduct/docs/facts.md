@@ -15,7 +15,7 @@ Start from the [host example](../README.md#check-an-instruction-against-pinned-f
 
 ## The policy
 
-The principal approves the policy. Pin `factPolicyCommitment(policy)` in the host's authenticated configuration, separately from the policy itself. The policy names the mandate by the commitment its guard reports, so the mandate's encoding, its commitments and the guard's events stay as they are. A changed policy needs a new pin and a new guard.
+The principal approves the policy. Pin `factPolicyCommitment(policy)` in the host's authenticated configuration, separately from the policy itself. The policy names the mandate by the commitment its guard reports, so the mandate's encoding, its commitments and the guard's events stay as they are. A changed policy needs a new pin and a new guard. So does another mandate, even one that differs only in its window: the principal issues a mandate once, and the host loads the same one after a restart.
 
 Each action type lists its facts, and each fact has these terms:
 
@@ -45,18 +45,19 @@ Every fact gets one result:
 | Result | When |
 | --- | --- |
 | `match` | A current read from the named source is identical to the value. |
-| `mismatch` | A current read differs. |
+| `mismatch` | A read that was current when it arrived differs. This result stands, however old the read is by the time the other sources have answered. |
 | `unknown` | Anything else, with a reason: `VALUE_MISSING`, `VALUE_MALFORMED`, `READ_MISSING`, `READ_FAILED`, `READ_MALFORMED`, `READ_WRONG_ORIGIN`, `READ_FROM_FUTURE` or `READ_STALE`. |
 
 A mismatch may look identical on screen. Show both values with their code points before anyone overrides it.
 
-The results decide the action in this order, and `reason` names the first that applies:
+The results decide the action in this order, and `reason` names the first that applies. If none does, the mandate guard decides, and `reason` is its own:
 
 | Reason | When |
 | --- | --- |
 | `FACT_MISMATCH` | A fact is a mismatch. |
 | `FACT_VALUE_INVALID` | The instruction leaves out a declared value or gives it in the wrong form. |
 | `FACT_UNKNOWN` | A fact with `unknownBlocks: true` has no usable read. |
+| `MANDATE_EXPIRED` | The mandate has ended, see [order and time](#order-and-time). |
 
 A mismatch and an invalid value always refuse. The instructed side controls its own values, so `unknownBlocks` does not apply to them. An invalid value was not compared, so its result is `unknown` and not `mismatch`; `facts` names it with its reason. `unknownBlocks: false` covers the read alone, every reason that starts with `READ_`. The value then passes unchecked, and `facts` says so.
 
@@ -69,7 +70,7 @@ The agent may supply the raw instruction. Everything that judges it belongs to t
 - the policy, its pin and the mandate guard;
 - `readFact` and what it reads. A source the agent can write, or a document the agent wrote, is not independent of the instruction;
 - `actionType` and `recordId`. Take them from the host's own task ledger. An agent that picks the record picks the answer;
-- the clock, the `digestKey`, the event sink and the dispatcher. An agent with its own way to send does not need the guard's answer.
+- the clocks, the `digestKey`, the event sink and the dispatcher. An agent with its own way to send does not need the guard's answer.
 
 Tell the agent that the action was refused, and send the findings to a person. They say which value of a private record the instruction got right, and an agent that may keep trying could work out a date or an amount from them.
 
@@ -83,9 +84,86 @@ Return nothing if the source has no value. A thrown error is `READ_FAILED`; log 
 
 `enforceAsync(action, task)` takes the action and every value once, then reads all facts, compares them, records the event and only then asks the mandate guard. Refused facts charge no budget. A fact check never allows what the mandate denies.
 
-The age of every read is judged again after each write, including the mandate guard's own. If a blocking fact went stale meanwhile, a second event records it and the action is refused. A payment refused at that late point stays charged, as after a crash between authorization and execution, and the answer says `charged: true`. No money has moved, but a second call reserves the budget a second time. Every other refusal says `charged: false`. An allowed answer holds at the clock reading just before it is returned. The library cannot see further: dispatch at once, with the returned objects, and ask again rather than keep an old answer. If a source can change between read and dispatch and that matters, lock the record or make the send conditional on its version.
+**`now` must be a live clock**, the default being the system clock. With a sample taken before the call no read ever grows old, and a reader that stamps the real time answers from the future.
 
-An exception is not a permission. A clock that runs backward, a failed event sink and an invalid task all throw. An exception does not say whether a payment was charged: look at the mandate log before you call again. A mandate guard decides one action at a time, so serialize the calls that share one.
+Time passes while the sources answer and the logs are written. The guard looks at its clock when each read arrives, before it records an event and again after each write, including the mandate guard's own:
+
+- **A read grows old.** A match becomes `READ_STALE`, so one slow source can expire the others. A mismatch stays a mismatch, with `unknownBlocks: false` as well. A blocking fact that went stale refuses the action. If that happens after the first event, a second event records it. Read again, and give slow sources a timeout below the smallest `maxAgeSeconds`.
+- **The mandate ends.** The action is refused as `MANDATE_EXPIRED`, even if the mandate guard decides on a sample from before the reads. Another call cannot help. The principal has to issue a new mandate.
+- **The spend window changes.** The mandate guard counts a payment in the window of the action's timestamp. If its clock is live, it throws because the timestamp lies in the last window. Nothing is charged at that point: take a new timestamp and call again. If it shares one sample with the action, as in the README, the payment counts in the window of the sample, and the money may leave shortly after the next window has begun. Take the sample right before the call. A timeout for the readers bounds how late that can be.
+
+A payment refused after the mandate guard has allowed it stays charged, as after a crash between authorization and execution, and the answer says `charged: true`. No money has moved, but a second call reserves the budget a second time. Every other refusal says `charged: false`. An allowed answer holds at the clock reading just before it is returned. The library cannot see further: dispatch at once, with the returned objects, and ask again rather than keep an old answer. If a source can change between read and dispatch and that matters, lock the record or make the send conditional on its version.
+
+An exception is not a permission. A clock that runs backward, a failed event sink and an invalid task all throw. Apart from the window case above, an exception does not say whether a payment was charged: look at the mandate log before you call again. A mandate guard decides one action at a time, so serialize the calls that share one.
+
+## Facts and restrictions on one action
+
+`FactGuard.enforceAsync` and `RestrictionGuard.enforceAsync` both ask the mandate guard, and each of them charges a payment it lets through. Use only one of them for an action. If both guards apply, take this order:
+
+1. `evaluateRestriction` for every open proposal. It records the check and charges nothing.
+2. `FactGuard.enforceAsync`, the only call that asks the mandate guard.
+3. `evaluateRestriction` again right before the dispatch, since a ruling can arrive while the sources are read. If a restriction binds now, do not dispatch. The budget stays used.
+
+This example continues the first example of the [README](../README.md).
+
+```ts
+import { randomBytes } from "node:crypto";
+import {
+  actionDigestHex, FactGuard, factPolicyCommitment, factTraceSink, MemoryRulingLog, RestrictionGuard, restrictionPolicyCommitment,
+  restrictionTraceSink, type FactPolicy, type PaymentAction, type Restriction,
+} from "@fluxpointstudios/orynq-sdk-conduct";
+
+const invoiceLog = new MemoryGuardLog();
+const invoiceGuard = new MandateGuard({
+  mandate: { ...mandate, mandateId: new Uint8Array(16).fill(2) }, // A mandate of its own has a log of its own.
+  counterpartyAllowlist: counterparties, history: "fresh",
+  now: () => clock, onEvent: (event, previous) => invoiceLog.append(event, previous),
+});
+const { mandateCommitment } = invoiceGuard;
+const audit = await createTrace({ agentId: mandate.agentDid });
+const auditSpan = addSpan(audit, { name: "invoice checks" });
+
+// Both policies are approved by the principal, and both references are pinned in the host's configuration.
+const holds = { mandateCommitment, logId: "operations", harms: [] };
+const restrictionGuard = new RestrictionGuard({
+  guard: invoiceGuard, policy: holds, policyRef: restrictionPolicyCommitment(holds), now: unixSeconds,
+  rulings: new MemoryRulingLog(mandate.principalDid, holds.logId), onEvent: restrictionTraceSink(audit, auditSpan.id),
+});
+const invoiceFacts: FactPolicy = { mandateCommitment, actions: [{ actionType: "pay-invoice", facts: [
+  { name: "counterparty", source: "invoice", comparison: "text", maxAgeSeconds: 60n, unknownBlocks: true },
+  { name: "amount", source: "invoice", comparison: "integer", maxAgeSeconds: 60n, unknownBlocks: true },
+] }] };
+const invoices = new Map([["invoice-1", { counterparty: "supplier", amount: 6_000_000n }]]);
+const factGuard = new FactGuard({
+  guard: invoiceGuard, policy: invoiceFacts, policyRef: factPolicyCommitment(invoiceFacts), now: unixSeconds,
+  digestKey: randomBytes(32), onEvent: factTraceSink(audit, auditSpan.id),
+  readFact({ recordId, name }) {
+    const readAt = unixSeconds();
+    const value = invoices.get(recordId)?.[name as "counterparty" | "amount"];
+    return value === undefined ? undefined : { recordId, source: "invoice", name, value, readAt };
+  },
+});
+
+async function pay(recordId: string, terms: Omit<PaymentAction, "kind" | "timestamp">, proposals: readonly Restriction[]) {
+  clock = unixSeconds(); // One sample for the action and the mandate guard. The other guards read the time themselves.
+  const payment: PaymentAction = { kind: "payment", ...terms, timestamp: clock };
+  const work = { subject: { action: "payment", target: payment.counterparty, lane: "purchasing" }, actionDigest: actionDigestHex(payment) };
+  const held = async () => {
+    for (const proposal of proposals) if ((await restrictionGuard.evaluateRestriction(proposal, work)).binding) return true;
+    return false;
+  };
+  if (await held()) return "held";
+  const result = await factGuard.enforceAsync(payment, { actionType: "pay-invoice", recordId, values: {} });
+  if (!result.allowed) return result.reason;
+  if (await held()) return "held after the budget was used";
+  return "sent"; // Execute result.action here.
+}
+
+const unsourced: Restriction = { restrictionId: "review-2", authorDid: mandate.agentDid, effect: "hold",
+  scope: [{ action: "payment", target: "supplier", lane: "purchasing" }], basis: null, notAfter: clock + 60n };
+const outcome = await pay("invoice-1", { asset: "lovelace", amount: 6_000_000n, counterparty: "supplier" }, [unsourced]);
+console.log(outcome, invoiceGuard.spentInWindow(clock)); // sent, and 6 ADA of the budget used once.
+```
 
 ## The event
 
@@ -95,14 +173,35 @@ A plain digest of a date, a name or an amount can be found by trying candidates.
 
 ## Commitment formats
 
-The policy commitment is the lowercase SHA-256 hex of the canonical UTF-8 JSON array `["orynq:conduct:fact-policy:v1", policy]`: object keys ascending, `maxAgeSeconds` as a decimal string, action types and the facts of each in ascending UTF-16 code unit order.
+Every text that is hashed here is canonical JSON by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (JCS) in UTF-8: no whitespace, object members in ascending UTF-16 code unit order of their names, and only the escapes that RFC prescribes, so `/` and letters outside ASCII are written as they are. JSON has no `bigint`. Each one is written as a JSON string of its decimal digits, without a sign or leading zeros: `60n` becomes `"60"`.
 
-A keyed digest is the lowercase hex HMAC-SHA-256 under `digestKey` of the ASCII hex SHA-256 of the canonical JSON array `[domain, payload]`:
+The policy commitment is the lowercase SHA-256 hex of the array `["orynq:conduct:fact-policy:v1", policy]`. All members are required, and there are no others:
+
+| Object | Member | JSON type |
+| --- | --- | --- |
+| policy | `mandateCommitment` | string, 64 lowercase hex digits |
+| | `actions` | array of actions, ascending by `actionType` in UTF-16 code units |
+| action | `actionType` | string |
+| | `facts` | array of facts, ascending by `name` in UTF-16 code units |
+| fact | `name`, `source` | string |
+| | `comparison` | string: `text`, `date`, `integer` or `digest` |
+| | `maxAgeSeconds` | string of decimal digits |
+| | `unknownBlocks` | boolean |
+
+For example, the SHA-256 of this line without a line break
+
+```json
+["orynq:conduct:fact-policy:v1",{"actions":[{"actionType":"send-document","facts":[{"comparison":"text","maxAgeSeconds":"60","name":"recipient","source":"account","unknownBlocks":true}]}],"mandateCommitment":"abababababababababababababababababababababababababababababababab"}]
+```
+
+is `b939101cfecaa2f0c2e6b5e661b902be692fb9c7dd06eea6e2746ce45e4d57c2`.
+
+A keyed digest is the lowercase hex HMAC-SHA-256 under the 32 bytes of `digestKey`. Its message is the 64 ASCII characters of the lowercase SHA-256 hex of the array `[domain, payload]`:
 
 | Field | Domain | Payload |
 | --- | --- | --- |
 | `actionMac` | `orynq:conduct:fact-action:v1` | `actionDigestHex(action)` |
 | `recordMac` | `orynq:conduct:fact-record:v1` | `recordId` |
-| `valueMac`, `readMac` | `orynq:conduct:fact-value:v1` | `[name, comparison, value]`, an integer as a decimal string |
+| `valueMac`, `readMac` | `orynq:conduct:fact-value:v1` | the array `[name, comparison, value]` of three strings |
 
 `tests/fixtures/fact-policy-vectors.py` in the repository computes known answers for both independently of this package.
