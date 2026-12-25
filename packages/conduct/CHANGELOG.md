@@ -1,5 +1,12 @@
 # @fluxpointstudios/orynq-sdk-conduct
 
+## 0.3.0
+
+### Minor Changes
+
+- 0a31212: Add `FactGuard`: a principal-approved fact policy names, per action type, the values that must agree with an independent source, and `enforceAsync` compares them before it asks the mandate guard. Each fact is a match, a mismatch or unknown. A mismatch, a missing or malformed instructed value and an action type the policy does not declare always refuse. A missing, stale or failed read blocks as the policy says. A mismatch that a fresh read showed stands while slower sources answer, and an action is refused if the mandate ends meanwhile. A refusal tells whether a payment's budget was already charged. The caller gets back the exact action and values that were checked. `factPolicyCommitment` is the pin and `factTraceSink` records private `orynq.conduct.facts.v1` events with keyed digests. Only declared facts are checked. Mandate commitments and guard events are unchanged. The two clock errors of `RestrictionGuard` now start with "host clock".
+- b157d96: Add `RestrictionCheck` at the new subpath `@fluxpointstudios/orynq-sdk-conduct/finder`. Its built-in finder misses about four in ten restrictions in messages and commands, and two thirds in diffs, so a `clear` report never means that there is none. It looks for restrictions in outgoing messages, shell commands and the added lines of a diff, and hands each finding to `RestrictionGuard`, which alone decides whether it binds. A principal clears a finding by granting its ID, which stands for exactly one version of the text: the whole message or command, or all that the diff shows of the file. Any change to that text asks again. For wording that recurs in messages, a message cites the ruling. Every adapter only reports until the host turns on blocking and states the measured rates of its finders. `docs/restriction-finder.md` has the measured rates, and a host can plug in its own finder. `RestrictionGuard` gains `evaluateRestrictions` for several proposals against one ruling head.
+
 ## 0.2.0
 
 ### Minor Changes

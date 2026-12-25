@@ -1,5 +1,11 @@
 # @fluxpointstudios/orynq-sdk-anchors-midnight-submit
 
+## 0.2.4
+
+### Patch Changes
+
+- @fluxpointstudios/orynq-sdk-midnight-prover@0.6.1
+
 ## 0.2.3
 
 ### Patch Changes
