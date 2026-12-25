@@ -160,6 +160,13 @@ export type {
 export { verifyArtifactReview } from "./artifact-review.js";
 export type { ArtifactReviewResult, ArtifactReviewTrust } from "./artifact-review.js";
 
+export { factPolicyCommitment } from "./fact-model.js";
+export type { FactActionPolicy, FactComparison, FactPolicy, FactRule, FactValue } from "./fact-model.js";
+export { FactGuard, factTraceSink } from "./facts.js";
+export type {
+  FactEnforcement, FactEvent, FactFinding, FactGuardConfig, FactRead, FactRefusal, FactRequest, FactTask, FactUnknownReason,
+} from "./facts.js";
+
 export { restrictionCommitment, restrictionPolicyCommitment, statementDigest } from "./restriction-model.js";
 export type {
   Restriction, RestrictionBasis, RestrictionEffect, RestrictionPolicy, RestrictionScope, RestrictionSubject,

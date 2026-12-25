@@ -1,6 +1,6 @@
 # Principal authority for restrictions
 
-Use the [host example](../README.md#check-a-restriction-before-honoring-it) at the point where the scheduler, sender or other dispatcher would honor a proposed restriction. Check all applicable proposals again when a ruling changes, before resuming work, and at expiry. A restriction decision never grants permission. The host still enforces access, safety, financial and other independent controls.
+Use the [host example](../README.md#check-a-restriction-before-honoring-it) at the point where the scheduler, sender or other dispatcher would honor a proposed restriction. Check all applicable proposals again when a ruling changes, before resuming work, and at expiry. A restriction decision never grants permission. If a [fact policy](facts.md#facts-and-restrictions-on-one-action) applies to the same action, use `evaluateRestriction` here and let `FactGuard` ask the mandate guard, since every `enforceAsync` call charges a payment. The host still enforces access, safety, financial and other independent controls.
 
 ## Separate the channels
 
