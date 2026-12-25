@@ -18,7 +18,7 @@ symlinkSync(join(root, "node_modules"), join(layout, "node_modules"), "dir");
 for (const name of ["conduct", "core", "process-trace"]) {
   const dest = join(layout, "packages", name);
   mkdirSync(dest, { recursive: true });
-  for (const file of ["package.json", "src", ...(name === "conduct" ? ["tests", "docs"] : [])]) cpSync(join(root, "packages", name, file), join(dest, file), { recursive: true });
+  for (const file of ["package.json", "src", ...(name === "conduct" ? ["tests", "docs", "README.md"] : [])]) cpSync(join(root, "packages", name, file), join(dest, file), { recursive: true });
   symlinkSync(join(root, "packages", name, "node_modules"), join(dest, "node_modules"), "dir");
 }
 // Each mutant must apply exactly once and produce source no other mutant produces, so counts are of distinct mutants.

@@ -12,6 +12,8 @@ import {
   buildAllowlistRoot, MandateGuard, MemoryGuardLog, processTraceSink, type MandateV1,
 } from "@fluxpointstudios/orynq-sdk-conduct";
 
+const unixSeconds = () => BigInt(Math.floor(Date.now() / 1000));
+let clock = unixSeconds();
 const counterparties = ["supplier"];
 const mandate: MandateV1 = {
   schemaVersion: 1n,
@@ -23,7 +25,7 @@ const mandate: MandateV1 = {
   counterpartyAllowlistRoot: buildAllowlistRoot(counterparties),
   egressPolicy: { mode: 0n, allowlistRoot: new Uint8Array(32) },
   approvedMeasurementSetRoot: new Uint8Array(32),
-  validityWindow: { notBefore: 1_790_000_000n, notAfter: 1_800_000_000n },
+  validityWindow: { notBefore: clock, notAfter: clock + 86_400n }, // One day.
   disclosurePolicy: { committeeId: "example", threshold: 2n, committeeSize: 3n },
 };
 
@@ -31,7 +33,6 @@ const log = new MemoryGuardLog(); // Stand-in for a durable log with the same ap
 const run = await createTrace({ agentId: "agent-1" });
 const span = addSpan(run, { name: "payments" });
 const recordTrace = processTraceSink(run, span.id);
-let clock = 0n;
 const guard = new MandateGuard({
   mandate,
   counterpartyAllowlist: counterparties,
@@ -44,7 +45,7 @@ const guard = new MandateGuard({
   },
 });
 
-clock = BigInt(Math.floor(Date.now() / 1000)); // One clock sample stamps and enforces the action.
+clock = unixSeconds(); // One clock sample stamps and enforces the action.
 const decision = await guard.enforceAsync({
   kind: "payment", asset: "lovelace", amount: 6_000_000n, counterparty: "supplier", timestamp: clock,
 });
@@ -122,7 +123,7 @@ The compiler produces inputs; it does not prove compliance. Membership flags and
 
 ## Development and provenance
 
-From the workspace root, build the workspace dependencies (`pnpm --filter "@fluxpointstudios/orynq-sdk-conduct..." build`), then run `pnpm exec vitest run packages/conduct/tests`; the restart and composition suites run hosts as child processes that load the built dependencies. Build dependencies before `pnpm --filter @fluxpointstudios/orynq-sdk-conduct typecheck`. `pnpm --filter @fluxpointstudios/orynq-sdk-conduct test:mutations` runs every catalogued mutant against every conduct test, including the child-process suites, after the unmutated suite passes in the same isolated layout; pass mutant names to run a subset. Set `TMPDIR` to choose its evidence directory. Golden mandate bytes, action digests, guard verdicts, denial rule texts, log heads and predicate tuples are reviewed compatibility artifacts; update them only for a deliberate format change.
+From the workspace root, build the workspace dependencies (`pnpm --filter "@fluxpointstudios/orynq-sdk-conduct..." build`), then run `pnpm exec vitest run packages/conduct/tests`; the restart and composition suites run hosts as child processes that load the built dependencies, and `readme.test.ts` runs the examples in this file. Build dependencies before `pnpm --filter @fluxpointstudios/orynq-sdk-conduct typecheck`. `pnpm --filter @fluxpointstudios/orynq-sdk-conduct test:mutations` runs every catalogued mutant against every conduct test, including the child-process suites, after the unmutated suite passes in the same isolated layout; pass mutant names to run a subset. Set `TMPDIR` to choose its evidence directory. Golden mandate bytes, action digests, guard verdicts, denial rule texts, log heads and predicate tuples are reviewed compatibility artifacts; update them only for a deliberate format change.
 
 Adapted from the Apache-2.0 mandate and guard packages in Flux Point Studios' proof-of-agent-conduct. This distribution modifies their namespace, schema version, trace integration and input/state handling. The package remains [Apache-2.0](LICENSE).
 
