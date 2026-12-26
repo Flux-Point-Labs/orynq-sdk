@@ -18,7 +18,8 @@ export interface ReviewStatement {
   readonly permission: "permitted" | "denied" | "held" | "unknown";
   readonly dispatch: "none" | "attempted" | "accepted" | "unknown";
   readonly observation: "matched" | "mismatch" | "incomplete";
-  readonly coverage: "partial" | "complete" | "unknown";
+  /** Fraction of the independently defined roster accounted for, separate from a destination inventory. */
+  readonly rosterCoverage: "partial" | "complete" | "unknown";
   readonly certification: "pending" | "certified" | "unknown" | "not-requested";
   readonly omissions: readonly (typeof omissions[number])[];
 }
@@ -76,7 +77,7 @@ function choice<const T extends readonly string[]>(value: unknown, allowed: T): 
 
 function readStatement(value: unknown): ReviewStatement {
   const s = snapshotRecord(value, ["version", "edition", "previousRef", "scopeRef", "policyRef", "sourceRef",
-    "permission", "dispatch", "observation", "coverage", "certification", "omissions"], invalid);
+    "permission", "dispatch", "observation", "rosterCoverage", "certification", "omissions"], invalid);
   const edition = number(s.edition);
   if (s.version !== 1 || edition < 1 || (edition === 1) !== (s.previousRef === null)) throw new TypeError(invalid);
   const omitted = snapshotList(s.omissions, invalid, omissions.length).map(item => choice(item, omissions));
@@ -89,7 +90,7 @@ function readStatement(value: unknown): ReviewStatement {
     permission: choice(s.permission, ["permitted", "denied", "held", "unknown"]),
     dispatch: choice(s.dispatch, ["none", "attempted", "accepted", "unknown"]),
     observation: choice(s.observation, ["matched", "mismatch", "incomplete"]),
-    coverage: choice(s.coverage, ["partial", "complete", "unknown"]),
+    rosterCoverage: choice(s.rosterCoverage, ["partial", "complete", "unknown"]),
     certification: choice(s.certification, ["pending", "certified", "unknown", "not-requested"]),
     omissions: Object.freeze(omitted.sort()),
   });
@@ -123,7 +124,7 @@ export function reviewSourceRef(value: ReviewSource): string {
 export function portableReviewRef(statement: ReviewStatement): string {
   const s = readStatement(statement);
   const fields = [s.version, s.edition, s.previousRef, s.scopeRef, s.policyRef, s.sourceRef,
-    s.permission, s.dispatch, s.observation, s.coverage, s.certification, s.omissions];
+    s.permission, s.dispatch, s.observation, s.rosterCoverage, s.certification, s.omissions];
   return createHash("sha256").update(JSON.stringify(["orynq:conduct:review:v1", fields])).digest("hex");
 }
 

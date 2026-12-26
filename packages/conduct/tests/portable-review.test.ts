@@ -13,7 +13,7 @@ function fixture(changes: Partial<ReviewStatement> = {}) {
   const statement: ReviewStatement = {
     version: 1, edition: 1, previousRef: null, scopeRef: "a".repeat(64), policyRef: "b".repeat(64),
     sourceRef: reviewSourceRef(privateSource), omissions: ["source", "identities"],
-    permission: "permitted", dispatch: "accepted", observation: "incomplete", coverage: "partial",
+    permission: "permitted", dispatch: "accepted", observation: "incomplete", rosterCoverage: "partial",
     certification: "pending", ...changes,
   };
   const proofs = signers.map(({ role, privateKey }) => ({
@@ -34,7 +34,7 @@ it("verifies a portable JSON copy offline and keeps a signed incomplete result i
   const copy = JSON.parse(json);
   expect(verifyPortableReview(copy, trust)).toMatchObject({
     verified: true, source: "private-source-required",
-    statement: { observation: "incomplete", permission: "permitted", coverage: "partial", certification: "pending" },
+    statement: { observation: "incomplete", permission: "permitted", rosterCoverage: "partial", certification: "pending" },
   });
   expect(verifyPortableReview(copy, trust, privateSource)).toMatchObject({ verified: true, source: "matched" });
   expect(verifyPortableReview(copy, trust, { ...privateSource, bytes: Buffer.of(4) })).toMatchObject({
@@ -44,15 +44,16 @@ it("verifies a portable JSON copy offline and keeps a signed incomplete result i
 
 it("agrees with a second reader using the documented wire format and Node verification", () => {
   for (const finding of [
-    { permission: "held", dispatch: "none", observation: "incomplete", coverage: "unknown", certification: "not-requested" },
-    { permission: "permitted", dispatch: "accepted", observation: "matched", coverage: "complete", certification: "certified" },
-    { permission: "denied", dispatch: "attempted", observation: "mismatch", coverage: "partial", certification: "pending" },
-    { permission: "unknown", dispatch: "unknown", observation: "incomplete", coverage: "partial", certification: "unknown" },
+    { permission: "held", dispatch: "none", observation: "incomplete", rosterCoverage: "unknown", certification: "not-requested" },
+    { permission: "permitted", dispatch: "accepted", observation: "matched", rosterCoverage: "complete", certification: "certified" },
+    { permission: "denied", dispatch: "attempted", observation: "mismatch", rosterCoverage: "partial", certification: "pending" },
+    { permission: "unknown", dispatch: "unknown", observation: "incomplete", rosterCoverage: "partial", certification: "unknown" },
   ] as const) {
     const { bundle, trust } = fixture(finding);
-    const { statement: s, proofs } = JSON.parse(JSON.stringify(bundle));
+    const exported = JSON.parse(exportPortableReview(bundle));
+    const { statement: s, proofs } = exported;
     const fields = [s.version, s.edition, s.previousRef, s.scopeRef, s.policyRef, s.sourceRef,
-      s.permission, s.dispatch, s.observation, s.coverage, s.certification, [...s.omissions].sort()];
+      s.permission, s.dispatch, s.observation, s.rosterCoverage, s.certification, [...s.omissions].sort()];
     const ref = createHash("sha256").update(JSON.stringify(["orynq:conduct:review:v1", fields])).digest("hex");
     expect(ref).toBe(trust.currentRef);
     for (const { role, publicKey } of signers) {
@@ -60,16 +61,15 @@ it("agrees with a second reader using the documented wire format and Node verifi
       const digest = createHash("sha256").update(JSON.stringify(["orynq:conduct:review-signature:v1", ref, role, 100])).digest();
       expect(verify(null, digest, publicKey, Buffer.from(proof.signature, "hex"))).toBe(true);
     }
-    const source = createHmac("sha256", privateSource.key).update("orynq:conduct:review-source:v1\0")
-      .update(privateSource.bytes).digest("hex");
-    expect(source).toBe(s.sourceRef);
     expect(s).toMatchObject(finding);
-    expect(verifyPortableReview(bundle, trust)).toMatchObject({
-      verified: true, statement: finding, source: "private-source-required",
-    });
-    expect(verifyPortableReview(bundle, trust, privateSource)).toMatchObject({
-      verified: true, statement: finding, source: "matched",
-    });
+    for (const local of [undefined, privateSource, { ...privateSource, bytes: Buffer.of(4) }]) {
+      const comparison = !local ? "private-source-required"
+        : createHmac("sha256", local.key).update("orynq:conduct:review-source:v1\0")
+          .update(local.bytes).digest("hex") === s.sourceRef ? "matched" : "mismatch";
+      expect(verifyPortableReview(exported, trust, local)).toEqual({
+        verified: true, statement: s, source: comparison,
+      });
+    }
   }
 });
 
