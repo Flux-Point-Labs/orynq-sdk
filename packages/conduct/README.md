@@ -299,3 +299,7 @@ For work outside the mandate action types, use `evaluateRestriction` with a stab
 ## Simulate an exact disclosure
 
 [DisclosureSimulator](docs/disclosure.md) compares a private, fully rendered request to a host-supplied approval, checks current facts and restrictions, and records the approved snapshot in memory. It has no transport. A simulation cannot authorize a live send.
+
+## Limit delegated access
+
+[DelegationGate](docs/delegation.md) checks a current issuer chain, narrower rights, stops and shared usage limits before releasing a named set of fields. The trusted host authenticates assignments and owns atomic reservations across workers.
