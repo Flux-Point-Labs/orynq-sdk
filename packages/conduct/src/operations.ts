@@ -50,7 +50,8 @@ function operation(row: unknown): Operation {
   return Object.freeze(row as Operation);
 }
 
-const current = "tenant=? AND workflow=? AND obligation=? AND action=? AND status!='superseded'";
+const sameEffect = "tenant=? AND workflow=? AND obligation=? AND action=?";
+const current = `${sameEffect} AND status!='superseded'`;
 
 /**
  * Private local operation journal for Node 22.13+. Use an absolute path in a trusted, owner-only directory.
@@ -129,9 +130,12 @@ export class OperationJournal {
   enqueue(input: OperationIntent): Operation {
     const row = intent(input);
     return this.write(() => {
-      const prior = this.#db.prepare(`SELECT * FROM conduct_operations_v1 WHERE ${current}`).get(...scope(row));
-      if (!prior) return this.insert(row);
-      if (prior.revision !== row.revision || prior.approvalRef !== row.approvalRef || prior.requestRef !== row.requestRef) {
+      const active = this.#db.prepare(`SELECT * FROM conduct_operations_v1 WHERE ${current}`).get(...scope(row));
+      if (!active) return this.insert(row);
+      const prior = active.revision === row.revision ? active : this.#db.prepare(
+        `SELECT * FROM conduct_operations_v1 WHERE ${sameEffect} AND revision=?`
+      ).get(...scope(row), row.revision);
+      if (!prior || prior.approvalRef !== row.approvalRef || prior.requestRef !== row.requestRef) {
         throw new Error("operation already assigned");
       }
       return operation(prior);
