@@ -295,3 +295,7 @@ For work outside the mandate action types, use `evaluateRestriction` with a stab
 ### Find restrictions nobody declared
 
 `RestrictionCheck` from `@fluxpointstudios/orynq-sdk-conduct/finder` looks for such restrictions in outgoing messages, shell commands and the added lines of a diff, and evaluates each finding with the guard above. The built-in patterns miss about four in ten restrictions in messages and commands, and two thirds in diffs. A `clear` report means that no unsourced restriction was found, never that there is none. The check only reports unless the host turns on blocking. See [the measured rates, clearing a finding and using your own finder](docs/restriction-finder.md).
+
+## Simulate an exact disclosure
+
+[DisclosureSimulator](docs/disclosure.md) compares a private, fully rendered request to a host-supplied approval, checks current facts and restrictions, and records the approved snapshot in memory. It has no transport. A simulation cannot authorize a live send.
