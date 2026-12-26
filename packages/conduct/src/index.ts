@@ -191,3 +191,6 @@ export { destinationPlanRef, reconcileDestination } from "./destination.js";
 export type {
   DestinationInventory, DestinationPlan, DestinationReport, EffectComparison, EffectFinding, ExpectedEffect, ObservedEffect,
 } from "./destination.js";
+
+export { ObligationMonitor, obligationPlanRef, obligationRef } from "./obligations.js";
+export type { Obligation, ObligationEvidence, ObligationFinding, ObligationHost, ObligationPlan } from "./obligations.js";
