@@ -117,3 +117,34 @@ it("identifies the authority snapshot checked for a hold", async () => {
   log.append({ ...terms, ...source, kind: "grant" });
   expect(await inspect()).toMatchObject({ rulingHead: log.currentHead(), generation: "one" });
 });
+
+it("retains an independently visible principal hold during evidence outages and honors the latest lift", async () => {
+  const { log, inspect, host, silent } = fixture();
+  log.append({ kind: "grant", ...terms, ...source });
+  const unknown = { status: "indeterminate", rulingHead: log.currentHead(),
+    holds: [{ source: source.statementId, restrictionId: terms.restrictionId, notAfter: terms.notAfter }] };
+  host.evidence = null;
+  expect(await inspect()).toMatchObject(unknown);
+  host.duringCheck = () => { throw new Error("unavailable"); };
+  host.evidence = { ...silent, claims: [{ restriction: { ...terms, authorDid: mandate.agentDid,
+    basis: { kind: "harm", harmId: "safety", evidenceDigest: "d".repeat(64) } } }] };
+  expect(await inspect()).toMatchObject(unknown);
+  log.append({ kind: "lift", replaces: "grant", statementId: "lift", wordsDigest: statementDigest("Resume.") });
+  host.evidence = null;
+  expect(await inspect()).toMatchObject({ status: "indeterminate", holds: [], rulingHead: log.currentHead() });
+});
+
+it("keeps a principal hold if harm cannot be assessed", async () => {
+  const { log, silent, plan, pin } = fixture();
+  log.append({ kind: "grant", ...terms, ...source });
+  const { guard } = setup();
+  const monitor = new ObligationMonitor({
+    policy: { mandateCommitment: guard.mandateCommitment, logId: "work", harms: ["safety"] },
+    policyRef: plan.policyRef, rulings: log, guard, onEvent: () => {}, now: () => NOW,
+    currentGeneration: () => "one",
+    readEvidence: () => ({ ...silent, claims: [{ restriction: { ...terms, authorDid: mandate.agentDid,
+      basis: { kind: "harm", harmId: "safety", evidenceDigest: "d".repeat(64) } } }] }),
+  });
+  expect((await monitor.inspect(plan, pin))[0]).toMatchObject({ status: "indeterminate", rulingHead: log.currentHead(),
+    holds: [{ source: source.statementId }] });
+});

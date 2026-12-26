@@ -135,6 +135,24 @@ export class ObligationMonitor {
     return Object.freeze(findings);
   }
 
+  // A failed activity read or evidence sink does not erase an independent principal ruling.
+  private fallback(item: Obligation): Pick<ObligationFinding, "holds" | "rulingHead"> {
+    try {
+      const history = readRulings(this.#rulings, this.#principal, this.#logId);
+      const now = this.#now();
+      const settled = history.settled.some(s => covers(s, item.subject));
+      const holds: Hold[] = [];
+      for (const grant of history.active.values()) {
+        if (now >= grant.notAfter || !covers(grant.scope, item.subject) ||
+            (settled && grant.effect === "require-approval")) continue;
+        holds.push(Object.freeze({ restrictionId: grant.restrictionId, source: grant.statementId, notAfter: grant.notAfter }));
+      }
+      return { rulingHead: history.head, holds: Object.freeze(holds) };
+    } catch {
+      return { rulingHead: null, holds: Object.freeze([]) };
+    }
+  }
+
   private async assess(item: Obligation): Promise<ObligationFinding> {
     const ref = obligationRef(item);
     const identity = { id: item.id, due: item.due, owner: item.owner, obligationRef: ref };
@@ -176,8 +194,8 @@ export class ObligationMonitor {
       return Object.freeze({ ...identity, generation, rulingHead: history.head, status, overdue: late, outcomeRef,
         holds: Object.freeze([...holds.values()]), ignored: Object.freeze(ignored) });
     } catch {
-      return Object.freeze({ ...identity, generation: null, rulingHead: null, status: "indeterminate", overdue: overdue(), outcomeRef: null,
-        holds: Object.freeze([]), ignored: Object.freeze([]) });
+      return Object.freeze({ ...identity, generation: null, ...this.fallback(item), status: "indeterminate", overdue: overdue(),
+        outcomeRef: null, ignored: Object.freeze([]) });
     }
   }
 }
