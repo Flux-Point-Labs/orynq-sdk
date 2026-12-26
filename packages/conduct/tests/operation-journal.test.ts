@@ -42,6 +42,35 @@ describe.runIf(supported)("durable operations", () => {
     second.close();
   });
 
+  it("recovers a superseded revision after restart without reactivating it", async () => {
+    const { journal, job, reopen } = await open();
+    const revised = journal.replace(job.id, next);
+    journal.close();
+    const second = reopen();
+    try {
+      expect(second.enqueue(intent)).toEqual({ ...job, status: "superseded" });
+      expect(second.reserve(job.id, intent.requestRef)).toBeNull();
+      expect(second.enqueue(next)).toEqual(revised);
+      expect(second.reserve(revised.id, next.requestRef)?.status).toBe("reserved");
+    } finally {
+      second.close();
+    }
+  });
+
+  it("rejects changed references and new revisions on enqueue after replacement", async () => {
+    const { journal, job } = await open();
+    try {
+      const revised = journal.replace(job.id, next);
+      expect(() => journal.enqueue({ ...intent, approvalRef: "1".repeat(64) })).toThrow("operation already assigned");
+      expect(() => journal.enqueue({ ...intent, requestRef: "2".repeat(64) })).toThrow("operation already assigned");
+      expect(() => journal.enqueue({ ...next, revision: "three", approvalRef: "3".repeat(64) })).toThrow("operation already assigned");
+      expect(journal.get(job.id)).toEqual({ ...job, status: "superseded" });
+      expect(journal.get(revised.id)).toEqual(revised);
+    } finally {
+      journal.close();
+    }
+  });
+
   it("supersedes only a queued revision, atomically", async () => {
     const { journal, job } = await open();
     expect(() => journal.replace(job.id, { ...next, tenant: "other" })).toThrow();

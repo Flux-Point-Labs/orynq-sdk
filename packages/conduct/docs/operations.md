@@ -20,7 +20,7 @@ function start(path: string, assigned: OperationIntent) {
 }
 ```
 
-- A queued edition can be replaced only by a new approval and revision for the same obligation. A replacement retains the earlier row. Other states cannot be replaced.
+- A queued edition can be replaced only by a new approval and revision for the same obligation. Replaying the earlier input returns its original row with status `superseded` and leaves the replacement unchanged. Other states cannot be replaced.
 - Only a worker receiving a non-null result from its own reservation may proceed to the authority and budget checks. The journal supplies no credential or permission. Verify the exact current request, approval, identity, scope, facts, stops and guard decision in the trusted service. Hold and investigate when any of these are unavailable. Use a dedicated durable guard log and an independent budget ledger where applicable.
 - Bind the guard event to this operation using a unique reference to that event in its log. Only a non-null result from `begin(id, requestRef, guardRef)` records the one attempt. Revalidate time-sensitive conditions before the external call. Use the original ID for provider correlation and idempotency where supported. A failed commit or uncertain outcome is never permission to retry.
 - Record an acknowledgment with `acknowledge(id, "accepted")` or `acknowledge(id, "unknown")`. Both remain open. A trusted reader may call `observe(id, requestRef, evidenceRef)` only after separately verifying the provider evidence and exact effect. The evidence reference identifies a unique per-operation observation. Store actual source material separately.
