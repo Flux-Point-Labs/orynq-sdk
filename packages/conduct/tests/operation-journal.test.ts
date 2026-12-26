@@ -113,4 +113,48 @@ describe.runIf(supported)("durable operations", () => {
     expect(host.pending()).toHaveLength(1);
     host.close();
   }, 35000);
+
+  it.each(["reserve", "begin"] as const)("reports a failed %s commit before returning a winning row", async phase => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const { path, journal, job } = await open();
+    if (phase === "begin") journal.reserve(job.id, intent.requestRef);
+    const reader = new DatabaseSync(path);
+    try {
+      reader.exec("BEGIN; SELECT * FROM conduct_operations_v1");
+      const attempt = () => phase === "reserve" ? journal.reserve(job.id, intent.requestRef)
+        : journal.begin(job.id, intent.requestRef, guardRef);
+      expect(attempt).toThrow(/locked|busy/i);
+      reader.exec("ROLLBACK");
+      expect(journal.get(job.id)?.status).toBe(phase === "reserve" ? "queued" : "reserved");
+      expect(attempt()?.status).toBe(phase === "reserve" ? "reserved" : "attempting");
+    } finally {
+      reader.close();
+      journal.close();
+    }
+  }, 20000);
 });
+
+it.runIf(supported)("preserves another connection's active transaction when reopened", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { path, journal, reopen } = await open();
+  const writer = new DatabaseSync(path);
+  const canWrite = () => spawnSync(process.execPath, ["--input-type=module", "-e", `
+    import { DatabaseSync } from "node:sqlite";
+    const db = new DatabaseSync(process.argv[1]);
+    try { db.exec("BEGIN IMMEDIATE; ROLLBACK"); }
+    catch (error) { if (/locked|busy/i.test(error.message)) process.exit(17); throw error; }
+  `, path], { timeout: 10000 }).status;
+  let other;
+  try {
+    writer.exec("BEGIN IMMEDIATE");
+    expect(canWrite()).toBe(17);
+    other = reopen();
+    expect(canWrite()).toBe(17);
+    writer.exec("ROLLBACK");
+    expect(canWrite()).toBe(0);
+  } finally {
+    other?.close();
+    writer.close();
+    journal.close();
+  }
+}, 35000);

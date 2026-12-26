@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync } from "node:fs";
+import { closeSync, constants, lstatSync, openSync } from "node:fs";
 import { isAbsolute, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { readDigest, readId } from "./restriction-model.js";
@@ -61,14 +61,15 @@ export class OperationJournal {
 
   constructor(path: string) {
     if (!isAbsolute(path) || resolve(path) !== path) throw new TypeError("absolute journal path required");
-    const fd = openSync(path, constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
+    // SQLite owns all descriptors once the file exists. Closing a separate descriptor can drop process locks.
     try {
-      const info = fstatSync(fd);
-      if (!info.isFile() || info.nlink !== 1 || (info.mode & 0o077) !== 0 ||
-          (process.getuid && info.uid !== process.getuid())) throw new Error("private journal file required");
-    } finally {
-      closeSync(fd);
+      closeSync(openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_NOFOLLOW, 0o600));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
+    const info = lstatSync(path);
+    if (!info.isFile() || info.nlink !== 1 || (info.mode & 0o077) !== 0 ||
+        (process.getuid && info.uid !== process.getuid())) throw new Error("private journal file required");
     this.#db = new DatabaseSync(path);
     try {
       this.#db.exec(`
@@ -151,17 +152,19 @@ export class OperationJournal {
 
   /** Only the worker that wins this transition may ask the guard to consume budget. */
   reserve(operationId: string, requestRef: string): Operation | null {
+    // Drain RETURNING through completion before reporting a committed transition.
     const row = this.#db.prepare(`UPDATE conduct_operations_v1 SET status='reserved'
       WHERE id=? AND requestRef=? AND status='queued' RETURNING *`)
-      .get(id(operationId), readDigest(requestRef));
+      .all(id(operationId), readDigest(requestRef))[0];
     return row ? operation(row) : null;
   }
 
   /** Persist the unique, current guard event reference before making the one authorized attempt. */
   begin(operationId: string, requestRef: string, guardRef: string): Operation | null {
+    // Drain RETURNING through completion before reporting a committed transition.
     const row = this.#db.prepare(`UPDATE conduct_operations_v1 SET status='attempting', guardRef=?
       WHERE id=? AND requestRef=? AND status='reserved' RETURNING *`)
-      .get(readDigest(guardRef), id(operationId), readDigest(requestRef));
+      .all(readDigest(guardRef), id(operationId), readDigest(requestRef))[0];
     return row ? operation(row) : null;
   }
 
