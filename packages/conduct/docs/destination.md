@@ -9,7 +9,7 @@ Use one plan for one tenant, destination, stage and half-open observation window
 
 ## Read the result
 
-A duplicate means more than one distinct external ID for one operation. Repeated external IDs make the input ambiguous and are rejected. An unlinked record can be manual work or delayed evidence. Missing is reported only after a full scan of the window. A partial scan can still show a known difference. A matching individual record cannot establish a complete population.
+A duplicate means more than one distinct external ID for one operation. Each copy retains its own status, field inventory and difference names, even on a partial scan. Repeated external IDs make the input ambiguous and are rejected. An unlinked record can be manual work or delayed evidence. Missing is reported only after a full scan of the window. A partial scan can still show a known difference. A matching individual record cannot establish a complete population.
 
 Preserve the original operation ID while investigating. When recording a result in the operation journal, independently verify the original operation, exact submitted request and the required destination stage. A stage projection alone may not cover the complete operation. Never authorize a repeated call from an incomplete or missing result.
 

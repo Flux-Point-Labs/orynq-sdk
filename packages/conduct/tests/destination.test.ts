@@ -84,3 +84,13 @@ it("checks an independently known immutable draft ID before crediting a saved co
   expect(compare({ items: [{ ...item, externalId: "immutable-id" }] }, planWithId).status).toBe("matched");
   expect(destinationPlanRef(planWithId)).not.toBe(destinationPlanRef(plan));
 });
+
+it("retains each comparison when duplicate copies differ in a partial inventory", () => {
+  const changed = { ...item, externalId: "second", subject: "another", revision: "2", requestRef: "d".repeat(64) };
+  const report = compare({ items: [item, changed], paginationComplete: false });
+  expect(report.rows[0]).toMatchObject({ status: "duplicate", comparisons: [
+    { externalId: "copy", status: "matched", differences: [], fields: ["file", "recipient"] },
+    { externalId: "second", status: "changed", differences: ["subject", "revision", "requestRef"] },
+  ] });
+  expect(report.coverage).toBe("partial");
+});

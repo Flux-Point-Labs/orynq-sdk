@@ -49,7 +49,15 @@ export interface DestinationInventory extends Window {
   readonly items: readonly ObservedEffect[];
 }
 
+export interface EffectComparison {
+  readonly externalId: string;
+  readonly status: "matched" | "changed" | "unconfirmed";
+  readonly fields: readonly string[];
+  readonly differences: readonly string[];
+}
+
 export interface EffectFinding {
+  readonly comparisons: readonly EffectComparison[];
   readonly operationId: string;
   readonly acknowledgment: ExpectedEffect["acknowledgment"];
   readonly externalIds: readonly string[];
@@ -143,16 +151,17 @@ export function destinationPlanRef(plan: DestinationPlan): string {
   return pin(readPlan(plan));
 }
 
-function compare(expected: ExpectedEffect, records: readonly ObservedEffect[], complete: boolean): EffectFinding["status"] {
-  if (records.length > 1) return "duplicate";
-  const seen = records[0];
-  if (!seen) return complete ? "missing" : "unconfirmed";
-  if ((expected.expectedExternalId !== undefined && seen.externalId !== expected.expectedExternalId) ||
-      seen.observedAt < expected.submittedAt || seen.subject !== expected.subject || seen.revision !== expected.revision) {
-    return "changed";
-  }
-  if (JSON.stringify(seen.fields) !== JSON.stringify(expected.fields)) return "unconfirmed";
-  return seen.requestRef === expected.requestRef ? "matched" : "changed";
+function compare(expected: ExpectedEffect, seen: ObservedEffect): EffectComparison {
+  const differences: string[] = [];
+  if (expected.expectedExternalId !== undefined && seen.externalId !== expected.expectedExternalId) differences.push("externalId");
+  if (seen.observedAt < expected.submittedAt) differences.push("observedAt");
+  if (seen.subject !== expected.subject) differences.push("subject");
+  if (seen.revision !== expected.revision) differences.push("revision");
+  const comparable = JSON.stringify(seen.fields) === JSON.stringify(expected.fields);
+  if (comparable && seen.requestRef !== expected.requestRef) differences.push("requestRef");
+  const status = differences.length ? "changed" : comparable ? "matched" : "unconfirmed";
+  if (!comparable) differences.push("fields");
+  return Object.freeze({ externalId: seen.externalId, status, fields: seen.fields, differences: Object.freeze(differences) });
 }
 
 /** Independently obtain and authenticate the reader and plan pin. This function makes no provider calls. */
@@ -174,8 +183,11 @@ export function reconcileDestination(
   }
   const rows = Object.freeze((p.expected ?? []).map(expected => {
     const records = linked.get(expected.operationId)!;
+    const comparisons = Object.freeze(records.map(record => compare(expected, record)));
+    const status: EffectFinding["status"] = records.length > 1 ? "duplicate"
+      : comparisons[0]?.status ?? (complete ? "missing" : "unconfirmed");
     return Object.freeze({ operationId: expected.operationId, acknowledgment: expected.acknowledgment,
-      externalIds: Object.freeze(records.map(r => r.externalId)), status: compare(expected, records, complete) });
+      externalIds: Object.freeze(records.map(r => r.externalId)), comparisons, status });
   }));
   const unlinked = p.expected === null ? null : Object.freeze(extra);
   const status = unlinked?.length || rows.some(r => r.status === "changed" || r.status === "duplicate" || r.status === "missing")

@@ -189,5 +189,5 @@ export type {
 
 export { destinationPlanRef, reconcileDestination } from "./destination.js";
 export type {
-  DestinationInventory, DestinationPlan, DestinationReport, EffectFinding, ExpectedEffect, ObservedEffect,
+  DestinationInventory, DestinationPlan, DestinationReport, EffectComparison, EffectFinding, ExpectedEffect, ObservedEffect,
 } from "./destination.js";
