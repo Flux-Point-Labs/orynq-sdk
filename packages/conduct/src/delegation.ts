@@ -124,8 +124,9 @@ export class DelegationGate {
   readonly #now: () => bigint;
 
   constructor(host: DelegationHost) {
-    this.#host = Object.freeze({ ...host });
-    this.#now = hostClock(this.#host);
+    const { read, readField, reserve, now } = host;
+    this.#host = Object.freeze({ read: read.bind(host), readField: readField.bind(host), reserve: reserve.bind(host) });
+    this.#now = hostClock(now === undefined ? {} : { now: now.bind(host) });
   }
 
   use(request: DelegationUse): DelegationDecision {

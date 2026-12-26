@@ -159,3 +159,15 @@ it("checks time again before a reservation and never returns a pending reservati
   const gate = new DelegationGate({ ...host, now: () => 30n, reserve: () => Promise.resolve(true) as never });
   expect(gate.use(request)).toEqual({ status: "indeterminate" });
 });
+
+it("accepts a service adapter with instance methods and a private clock", () => {
+  const { state } = fixture();
+  class Service {
+    #at = 33n;
+    now() { return this.#at; }
+    read() { return this.now() ? state.view : null; }
+    readField() { return String(this.now()); }
+    reserve() { return this.now() === 33n; }
+  }
+  expect(new DelegationGate(new Service()).use(request)).toMatchObject({ status: "reserved", values: { title: "33" } });
+});
