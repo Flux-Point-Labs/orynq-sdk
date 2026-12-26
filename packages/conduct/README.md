@@ -315,3 +315,7 @@ For work outside the mandate action types, use `evaluateRestriction` with a stab
 ## Account for work even when an agent is silent
 
 [ObligationMonitor](docs/obligations.md) checks an independently pinned roster against current rulings and trusted outcomes. It reports overdue work and names the owner without changing a deadline or taking action.
+
+## Verify a finding offline
+
+[Portable review](docs/portable-review.md) checks a signed edition with independently supplied trust and optional private source comparison. The read-only staging membership example tracks both observed access and what happened after expiry.
