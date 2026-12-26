@@ -179,5 +179,5 @@ export type {
   RestrictionEvent, RestrictionGuardConfig, RestrictionReason, RestrictionWork,
 } from "./restrictions.js";
 
-export { disclosureRef, DisclosureSimulator } from "./disclosure.js";
+export { disclosureChanges, disclosureRef, DisclosureSimulator } from "./disclosure.js";
 export type { Disclosure, DisclosureAttachment, DisclosureResult, DisclosureSimulatorConfig, DisclosureState } from "./disclosure.js";

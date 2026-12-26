@@ -58,8 +58,15 @@ function address(value: unknown): string {
   return id;
 }
 
+function dense(value: unknown): readonly unknown[] {
+  const rows = snapshotList(value, invalid);
+  if (!Array.isArray(value) || Reflect.ownKeys(value).length !== rows.length + 1 ||
+      rows.some((_, index) => !Object.hasOwn(value, index))) throw new TypeError(invalid);
+  return rows;
+}
+
 function list(value: unknown, required = false): readonly string[] {
-  const ids = snapshotList(value, invalid).map(address);
+  const ids = dense(value).map(address);
   if (required && !ids.length) throw new TypeError(invalid);
   return Object.freeze(ids);
 }
@@ -86,7 +93,7 @@ function snapshot(value: Disclosure): Disclosure {
     actor: readId(r.actor), principal: readId(r.principal), dataClasses: list(r.dataClasses, true),
     destination: readId(r.destination), sender: address(r.sender), to: list(r.to, true), cc: list(r.cc), bcc: list(r.bcc),
     replyTo: address(r.replyTo), subject: readId(r.subject), body: readId(r.body),
-    attachments: Object.freeze(snapshotList(r.attachments, invalid).map(attachment)),
+    attachments: Object.freeze(dense(r.attachments).map(attachment)),
   });
 }
 
@@ -95,6 +102,14 @@ export function disclosureRef(request: Disclosure): string {
   const copy = snapshot(request);
   const wire = JSON.stringify(["orynq:conduct:disclosure:v1", { ...copy, expiresAt: copy.expiresAt.toString() }]);
   return createHash("sha256").update(wire).digest("hex");
+}
+
+/** Compare retained private snapshots without including their contents in the finding. */
+export function disclosureChanges(reviewed: Disclosure, current: Disclosure): readonly (keyof Disclosure)[] {
+  const left = snapshot(reviewed);
+  const right = snapshot(current);
+  return Object.freeze(keys.filter(k => k === "expiresAt" ? left[k] !== right[k] :
+    JSON.stringify(left[k]) !== JSON.stringify(right[k])));
 }
 
 export interface DisclosureState {

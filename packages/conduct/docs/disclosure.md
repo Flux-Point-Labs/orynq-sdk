@@ -27,3 +27,7 @@ Use one simulator per assignment with the same guard, time source and policy pin
 - The restriction reader uses the request's lane and an egress subject. A binding hold stops the operation. An unsourced proposal grants no authority. The fact guard evaluates the existing mandate once. A second restriction check, a final snapshot and time checks precede insertion into the local outbox. A later stop leaves the original guard event intact.
 
 Only `simulated` appends a copy. Other outcomes identify changed or expired inputs, a binding hold, denial, a repeated task or a busy simulator. Invalid input or failed evidence persistence can throw. The local claim is lost on restart. Use isolated test logs. No external service is called by the outbox, and no live grant, provider receipt, durable reservation or new replay-proof coverage is implied.
+
+## Resolve a stop
+
+Retain the reviewed snapshot privately with its reference. On `changed`, authenticate that record against the original reference, then use `disclosureChanges(reviewed, current)` to list changed top-level field names without logging their values. Return material edits to the task owner for a new decision. If the assignment is missing or the fields still match, have the authority owner check revocation, epoch, approval and policy pins. Route stale or conflicting source data to its custodian, binding holds to the principal, and repeats to the operator for reconciliation. A busy simulator has a pending check. Never infer new approval from a difference report.
