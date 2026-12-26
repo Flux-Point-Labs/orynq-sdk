@@ -206,6 +206,11 @@ export class RestrictionGuard {
     return this.evaluate(readWork(work), [readClaim({ restriction, heldSince })], decisions => decisions[0]!);
   }
 
+  /** Evaluate several proposals for one operation against the same ruling head. */
+  async evaluateRestrictions(claims: readonly RestrictionClaim[], context: RestrictionWork): Promise<readonly RestrictionDecision[]> {
+    return this.evaluate(readWork(context), snapshotList(claims, invalid).map(readClaim), decisions => decisions);
+  }
+
   /** Never charge a held payment. Never infer an allowance from an ignored restriction. */
   async enforceAsync(action: GuardAction, lane: string, claims: readonly RestrictionClaim[]): Promise<RestrictionEnforcement> {
     const copy = Object.freeze({ ...action });

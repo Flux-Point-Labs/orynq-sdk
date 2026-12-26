@@ -1,6 +1,6 @@
 {
   "name": "@fluxpointstudios/orynq-sdk-conduct",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Canonical agent mandates, predicate compilation and runtime conduct guards",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -16,6 +16,16 @@
         "types": "./dist/index.d.cts",
         "default": "./dist/index.cjs"
       }
+    },
+    "./finder": {
+      "import": {
+        "types": "./dist/finder.d.ts",
+        "default": "./dist/finder.js"
+      },
+      "require": {
+        "types": "./dist/finder.d.cts",
+        "default": "./dist/finder.cjs"
+      }
     }
   },
   "files": [
@@ -30,6 +40,8 @@
     "test": "vitest run tests",
     "test:watch": "vitest",
     "test:mutations": "node tests/mutations/run.mjs",
+    "rates": "tsx tests/finder-set/rates.ts",
+    "cost": "tsx tests/finder-set/cost.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --ext .ts",
     "lint:fix": "eslint src --ext .ts --fix",

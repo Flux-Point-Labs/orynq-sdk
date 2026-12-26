@@ -108,6 +108,30 @@
       "status": "experimental"
     },
     {
+      "id": "conduct-restriction-policy",
+      "name": "Conduct restriction policy and finder",
+      "desc": "Decides whether a restriction an agent proposes (hold, refuse, delay, quota, require-approval) binds: only a live ruling in the principal's append-only log or verified evidence of a listed harm makes it bind; everything else is reported to the principal. RestrictionCheck (subpath ./finder) looks for restrictions nobody declared in outgoing agent messages, shell commands and the added lines of unified or combined diffs, and hands each to that policy, with no decision logic of its own. A finding has its exact place, the lines it stands on, a kind, what is missing to judge it, and an ID that stands for exactly one version of the text (the whole message or command, or every line of the file's new version that the diff shows), with nothing normalized, so a principal's grant of that ID ends with the next change of that text. Of a file shown in part, most findings cannot be cleared by ID, and a grant of one near the top does not cover the rest. A message can cite a ruling with its exact words instead. Report-only unless the host turns on blocking per adapter and states the finder's measured rates. Built-in finder: bounded English and code patterns, no model, no network, linear cost; a host can plug in its own. Rates come from a labelled synthetic set with a held-out part: 41 to 68 % of the restrictions are missed. Oversized, binary, malformed and unshown parts (renames, submodules), and a finder that takes over 10 s for a check, are reported as not checked. Private orynq.conduct.restriction-check.v1 events hold digests, kinds and places, no text.",
+      "kind": "toolkit",
+      "paths": [
+        "packages/conduct/src/restrictions.ts",
+        "packages/conduct/src/restriction-model.ts",
+        "packages/conduct/src/rulings.ts",
+        "packages/conduct/src/finder.ts",
+        "packages/conduct/src/finder-check.ts",
+        "packages/conduct/src/finder-diff.ts",
+        "packages/conduct/src/finder-patterns.ts",
+        "packages/conduct/src/finder-rates.ts",
+        "packages/conduct/src/finder-text.ts",
+        "packages/conduct/docs/restrictions.md",
+        "packages/conduct/docs/restriction-finder.md"
+      ],
+      "consumes": [
+        "conduct-guard",
+        "process-trace"
+      ],
+      "status": "experimental"
+    },
+    {
       "id": "process-trace",
       "name": "Process trace",
       "desc": "Cryptographic process-trace library: schemas, hashing, v1 Merkle trees and synchronous inclusion proofs, bundles whose span and event IDs are unique and whose public view and top-level model-manifest copies must equal the committed run's (redacted hashes in any order, so every locale's and release's bundles verify), and selective disclosure that reads its input once, recomputes event and span hashes, returns only committed fields, binds full entries to any caller-authenticated leaf hash for their span ID, and verifies membership entries only against caller-authenticated leaf hashes and leaf count passed as own option properties. Concurrent addEvent calls on one run append one at a time, so the rolling hash chains every event, and verifyRollingHash requires seqs 0 to n - 1.",

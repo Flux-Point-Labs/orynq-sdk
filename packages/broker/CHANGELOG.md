@@ -1,5 +1,13 @@
 # @fluxpointstudios/orynq-sdk-broker
 
+## 0.0.3
+
+### Patch Changes
+
+- Updated dependencies [0a31212]
+- Updated dependencies [b157d96]
+  - @fluxpointstudios/orynq-sdk-conduct@0.3.0
+
 ## 0.0.2
 
 ### Patch Changes

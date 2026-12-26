@@ -37,6 +37,18 @@ function fixture(extra: Partial<RestrictionGuardConfig> = {}, agentDid = authorD
 }
 const ignore = (reason: string) => ({ binding: false, reason });
 
+describe("several proposals for one operation", () => {
+  it("get one decision each, in order, against one ruling head", async () => {
+    const { check, log, events } = fixture();
+    log.append(grant);
+    const decisions = await check.evaluateRestrictions(
+      [{ restriction: { ...claim, basis: null } }, { restriction: claim, heldSince: 90n }], { subject, actionDigest: context.actionDigest });
+    expect(decisions).toMatchObject([ignore("RESTRICTION_UNSOURCED"), { binding: true }]);
+    expect(events.map(e => e.type === "decision" && e.heldSeconds)).toEqual(["0", "10"]);
+    await expect(check.evaluateRestrictions({} as never, context)).rejects.toThrow(TypeError);
+  });
+});
+
 describe("restriction evidence", () => {
   it("commits exact words, effect, scope, authorship, expiry and basis, independent of set ordering", () => {
     expect(statementDigest("Hold for inspection.\n")).toBe(wordsDigest);

@@ -1,4 +1,5 @@
 import { factMutants } from "./facts.mjs";
+import { finderMutants } from "./finder.mjs";
 
 // [name, file, from, to]: `from` must match exactly once in packages/conduct/src/<file>.
 const cp = `    if (!this.counterparties.has(action.counterparty)) {
@@ -299,4 +300,4 @@ const restrictions = [
   ["RST18_subject", "restrictions.ts", "scope && !covers(scope, work.subject)", "false"],
 ];
 
-export const mutants = [...factMutants, ...restrictions, ...artifactReview, ...artifactEvidence, ...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];
+export const mutants = [...finderMutants, ...factMutants, ...restrictions, ...artifactReview, ...artifactEvidence, ...review, ...rereview, ...accounting, ...appendContract, ...skeptic, ...confirmedHead, ...endorsementControls, ...guardV2, ...guardV2Review, ...mandateV2, ...tracePins, ...atomsV2, ...checkpointV2];
