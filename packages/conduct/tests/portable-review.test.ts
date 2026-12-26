@@ -9,7 +9,7 @@ const privateSource = { key: new Uint8Array(32).fill(3), bytes: Buffer.from("pri
 const roles: ReviewRole[] = ["issuer", "dispatcher", "observer"];
 const signers = roles.map(role => ({ role, ...generateKeyPairSync("ed25519") }));
 
-function fixture(changes: Partial<ReviewStatement> = {}) {
+function fixture(changes: Partial<ReviewStatement> = {}, signedAt = 100) {
   const statement: ReviewStatement = {
     version: 1, edition: 1, previousRef: null, scopeRef: "a".repeat(64), policyRef: "b".repeat(64),
     sourceRef: reviewSourceRef(privateSource), omissions: ["source", "identities"],
@@ -17,11 +17,11 @@ function fixture(changes: Partial<ReviewStatement> = {}) {
     certification: "pending", ...changes,
   };
   const proofs = signers.map(({ role, privateKey }) => ({
-    role, signedAt: 100, signature: sign(null, portableReviewDigest(statement, role, 100), privateKey).toString("hex"),
+    role, signedAt, signature: sign(null, portableReviewDigest(statement, role, signedAt), privateKey).toString("hex"),
   }));
   const keys = signers.map(({ role, publicKey }) => ({
     role, publicKey: publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex"),
-    notBefore: 90, notAfter: 110, revokedAt: null as number | null, witnessedAt: 100,
+    notBefore: signedAt - 10, notAfter: signedAt + 10, revokedAt: null as number | null, witnessedAt: signedAt,
   }));
   const trust = { currentRef: portableReviewRef(statement), policyRef: statement.policyRef, scopeRef: statement.scopeRef, keys };
   return { bundle: { statement, proofs }, trust };
@@ -46,6 +46,7 @@ it("agrees with a second reader using the documented wire format and Node verifi
   for (const finding of [
     { permission: "held", dispatch: "none", observation: "incomplete", rosterCoverage: "unknown", certification: "not-requested" },
     { permission: "permitted", dispatch: "accepted", observation: "matched", rosterCoverage: "complete", certification: "certified" },
+    { permission: "permitted", dispatch: "accepted", observation: "matched", rosterCoverage: "unknown", certification: "pending" },
     { permission: "denied", dispatch: "attempted", observation: "mismatch", rosterCoverage: "partial", certification: "pending" },
     { permission: "unknown", dispatch: "unknown", observation: "incomplete", rosterCoverage: "partial", certification: "unknown" },
   ] as const) {
@@ -184,7 +185,8 @@ it("keeps the private staging plan and independent observations in local custody
   const readings = [read(101, true), read(200, true), read(202, false)];
   const finding = check(readings);
   const source = { key: privateSource.key, bytes: Buffer.from(JSON.stringify({ plan, readings, finding })) };
-  const { bundle, trust } = fixture({ sourceRef: reviewSourceRef(source), observation: "mismatch" });
+  const { bundle, trust } = fixture({ sourceRef: reviewSourceRef(source), observation: "mismatch" }, finding.asOf);
+  expect(bundle.proofs.every(p => p.signedAt >= finding.asOf)).toBe(true);
   const json = exportPortableReview(bundle);
   expect(json).not.toContain(plan.ticket);
   expect(json).not.toContain(accessPlanRef(plan));
