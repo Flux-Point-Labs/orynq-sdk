@@ -186,3 +186,8 @@ export { DelegationGate } from "./delegation.js";
 export type {
   DelegatedGrant, DelegationDecision, DelegationHost, DelegationReservation, DelegationUse, DelegationView,
 } from "./delegation.js";
+
+export { destinationPlanRef, reconcileDestination } from "./destination.js";
+export type {
+  DestinationInventory, DestinationPlan, DestinationReport, EffectFinding, ExpectedEffect, ObservedEffect,
+} from "./destination.js";
