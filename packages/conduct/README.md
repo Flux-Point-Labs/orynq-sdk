@@ -307,3 +307,7 @@ For work outside the mandate action types, use `evaluateRestriction` with a stab
 ## Keep one operation across restarts
 
 [OperationJournal](docs/operations.md) reserves one reviewed operation across local workers before budget checks. Interrupted work stays open for reconciliation. Import the optional `/operations` entry point on Node 22.13 or newer.
+
+## Compare destination evidence
+
+[Destination reconciliation](docs/destination.md) compares a pinned dispatch plan with an independently collected inventory, including unlinked records and incomplete scans. Each comparison covers one stage.
