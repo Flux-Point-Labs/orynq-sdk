@@ -26,6 +26,16 @@
         "types": "./dist/finder.d.cts",
         "default": "./dist/finder.cjs"
       }
+    },
+    "./operations": {
+      "import": {
+        "types": "./dist/operations.d.ts",
+        "default": "./dist/operations.js"
+      },
+      "require": {
+        "types": "./dist/operations.d.cts",
+        "default": "./dist/operations.cjs"
+      }
     }
   },
   "files": [
@@ -72,6 +82,7 @@
     "@noble/curves": "1.9.7"
   },
   "devDependencies": {
+    "@types/node": "^24.19.1",
     "fast-check": "^4.9.0",
     "tsup": "^8.0.1",
     "typescript": "^5.9.3",

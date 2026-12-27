@@ -303,3 +303,7 @@ For work outside the mandate action types, use `evaluateRestriction` with a stab
 ## Limit delegated access
 
 [DelegationGate](docs/delegation.md) checks a current issuer chain, narrower rights, stops and shared usage limits before releasing a named set of fields. The trusted host authenticates assignments and owns atomic reservations across workers.
+
+## Keep one operation across restarts
+
+[OperationJournal](docs/operations.md) reserves one reviewed operation across local workers before budget checks. Interrupted work stays open for reconciliation. Import the optional `/operations` entry point on Node 22.13 or newer.

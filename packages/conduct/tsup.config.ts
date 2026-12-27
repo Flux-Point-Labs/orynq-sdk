@@ -1,7 +1,8 @@
 import { defineConfig } from "tsup";
 
 export default defineConfig({
-  entry: ["src/index.ts", "src/finder.ts"],
+  entry: ["src/index.ts", "src/finder.ts", "src/operations.ts"],
+  removeNodeProtocol: false,
   format: ["esm", "cjs"],
   dts: true,
   clean: true,
