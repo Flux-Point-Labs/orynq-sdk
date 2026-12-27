@@ -181,3 +181,8 @@ export type {
 
 export { disclosureChanges, disclosureRef, DisclosureSimulator } from "./disclosure.js";
 export type { Disclosure, DisclosureAttachment, DisclosureResult, DisclosureSimulatorConfig, DisclosureState } from "./disclosure.js";
+
+export { DelegationGate } from "./delegation.js";
+export type {
+  DelegatedGrant, DelegationDecision, DelegationHost, DelegationReservation, DelegationUse, DelegationView,
+} from "./delegation.js";
