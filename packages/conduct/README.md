@@ -319,3 +319,7 @@ For work outside the mandate action types, use `evaluateRestriction` with a stab
 ## Verify a finding offline
 
 [Portable review](docs/portable-review.md) checks a signed edition with independently supplied trust and optional private source comparison. The read-only staging membership example tracks both observed access and what happened after expiry.
+
+## Check transformed records before use
+
+[Transformation integrity](docs/transformation.md) checks each record against a pinned source and exact approved edits. A complete match returns a frozen copy for the next host check. Missing data, unapproved changes, refusals and incomplete reads stay visible in a private report.
