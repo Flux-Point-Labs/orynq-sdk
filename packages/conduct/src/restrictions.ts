@@ -97,7 +97,7 @@ interface ClaimSnapshot {
   readonly heldSince: bigint | undefined;
 }
 
-function readClaim(value: unknown): ClaimSnapshot {
+export function readClaim(value: unknown): ClaimSnapshot {
   const row = snapshotRecord(value, ["restriction"], invalid, ["heldSince"]);
   // The host assigns identity and timing. Invalid proposal terms must not become a reason to stall.
   const proposal = { ...row.restriction as Restriction };

@@ -311,3 +311,7 @@ For work outside the mandate action types, use `evaluateRestriction` with a stab
 ## Compare destination evidence
 
 [Destination reconciliation](docs/destination.md) compares a pinned dispatch plan with an independently collected inventory, including unlinked records and incomplete scans. Each comparison covers one stage.
+
+## Account for work even when an agent is silent
+
+[ObligationMonitor](docs/obligations.md) checks an independently pinned roster against current rulings and trusted outcomes. It reports overdue work and names the owner without changing a deadline or taking action.
