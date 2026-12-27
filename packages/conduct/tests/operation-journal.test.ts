@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { raceHosts } from "./fixtures/operations/barrier.mjs";
 
 const [major, minor] = process.versions.node.split(".").map(Number);
@@ -28,7 +28,78 @@ async function open() {
   return { dir, path, journal, job, lines, reopen: () => new OperationJournal(path) };
 }
 
+describe.runIf(supported && process.platform !== "win32")("journal folder", () => {
+  function folder() {
+    const parent = mkdtempSync(join(tmpdir(), "conduct-folder-"));
+    dirs.push(parent);
+    const dir = join(parent, "private");
+    mkdirSync(dir, { mode: 0o700 });
+    return dir;
+  }
+
+  it.each(["0777", "1777", "0775", "0770", "0702"])("refuses mode %s before creating a file", async mode => {
+    const { OperationJournal } = await import("../src/operations.js");
+    const dir = folder();
+    const path = join(dir, "state.sqlite");
+    chmodSync(dir, parseInt(mode, 8));
+    expect(() => new OperationJournal(path).close()).toThrow("private journal folder required");
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it.each(["0755", "0700"])("accepts mode %s for creation and reopening", async mode => {
+    const { OperationJournal } = await import("../src/operations.js");
+    const dir = folder();
+    const path = join(dir, "state.sqlite");
+    chmodSync(dir, parseInt(mode, 8));
+    new OperationJournal(path).close();
+    new OperationJournal(path).close();
+  });
+
+  it("rechecks the folder when reopening an existing database", async () => {
+    const { dir, journal, reopen } = await open();
+    journal.close();
+    chmodSync(dir, 0o770);
+    expect(() => reopen().close()).toThrow("private journal folder required");
+  });
+
+  it.runIf(process.getuid !== undefined)("checks the folder owner", async () => {
+    const { OperationJournal } = await import("../src/operations.js");
+    const dir = folder();
+    const uid = vi.spyOn(process, "getuid").mockReturnValue(statSync(dir).uid + 1);
+    try {
+      expect(() => new OperationJournal(join(dir, "state.sqlite")).close()).toThrow("private journal folder required");
+    } finally {
+      uid.mockRestore();
+    }
+  });
+
+  it("requires the immediate parent to be a directory", async () => {
+    const { OperationJournal } = await import("../src/operations.js");
+    const dir = folder();
+    const file = join(dir, "existing.sqlite");
+    new OperationJournal(file).close();
+    expect(() => new OperationJournal(join(file, "state.sqlite")).close()).toThrow("private journal folder required");
+    symlinkSync(dir, dir + "-link", "dir");
+    expect(() => new OperationJournal(join(dir + "-link", "state.sqlite")).close()).toThrow("private journal folder required");
+  });
+});
+
 describe.runIf(supported)("durable operations", () => {
+  it("preserves the original error when SQLite has already rolled back", async () => {
+    const { DatabaseSync } = await import("node:sqlite");
+    const { path, journal, job } = await open();
+    const db = new DatabaseSync(path);
+    try {
+      db.exec(`CREATE TRIGGER stop_insert BEFORE INSERT ON conduct_operations_v1
+        BEGIN SELECT RAISE(ROLLBACK, 'revision declined'); END`);
+      expect(() => journal.replace(job.id, next)).toThrow("revision declined");
+      expect(journal.get(job.id)).toEqual(job);
+    } finally {
+      db.close();
+      journal.close();
+    }
+  });
+
   it("keeps a stable provider key across restarts and one active revision per obligation", async () => {
     const { journal, job, reopen, path } = await open();
     journal.close();
@@ -175,7 +246,8 @@ it.runIf(supported)("preserves another connection's active transaction when reop
   `, path], { timeout: 10000 }).status;
   let other;
   try {
-    writer.exec("BEGIN IMMEDIATE");
+    writer.exec("BEGIN IMMEDIATE; UPDATE conduct_operations_v1 SET status='reserved'");
+    expect(existsSync(path + "-journal")).toBe(true);
     expect(canWrite()).toBe(17);
     other = reopen();
     expect(canWrite()).toBe(17);

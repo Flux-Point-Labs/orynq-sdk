@@ -1,6 +1,10 @@
 # Durable operation journal
 
-The optional `@fluxpointstudios/orynq-sdk-conduct/operations` entry point uses Node's built-in SQLite on Node 22.13+ (tested on Node 24). Root imports remain independent of SQLite. Use a dedicated absolute path in a trusted, owner-only local directory on a system with POSIX file permissions and working SQLite locks. Keep all workers for the same operation on that database. Do not use a network share, divergent backups, or one database per session.
+The optional `@fluxpointstudios/orynq-sdk-conduct/operations` entry point uses Node's built-in SQLite on Node 22.13+ (tested on Node 24). Root imports remain independent of SQLite.
+
+Create a dedicated local folder with mode `0700` as the account that runs the workers. Use an absolute database path inside it on a system with POSIX file permissions and working SQLite locks. The immediate parent must be a directory owned by the worker account with no group or other write access. Leave SQLite's `-journal` file in place for crash recovery.
+
+Keep all workers for the same operation on that database. Do not use a network share, divergent backups, or one database per session.
 
 ## One logical effect
 

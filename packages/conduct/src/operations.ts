@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, constants, lstatSync, openSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { readDigest, readId } from "./restriction-model.js";
 import { snapshotRecord } from "./snapshot.js";
@@ -62,6 +62,9 @@ export class OperationJournal {
 
   constructor(path: string) {
     if (!isAbsolute(path) || resolve(path) !== path) throw new TypeError("absolute journal path required");
+    const folder = lstatSync(dirname(path));
+    if (!folder.isDirectory() || (folder.mode & 0o022) !== 0 ||
+        (process.getuid && folder.uid !== process.getuid())) throw new Error("private journal folder required");
     // SQLite owns all descriptors once the file exists. Closing a separate descriptor can drop process locks.
     try {
       closeSync(openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_NOFOLLOW, 0o600));
@@ -114,7 +117,11 @@ export class OperationJournal {
       this.#db.exec("COMMIT");
       return result;
     } catch (error) {
-      this.#db.exec("ROLLBACK");
+      try {
+        this.#db.exec("ROLLBACK");
+      } catch {
+        // SQLite may already have rolled back. Preserve the original failure.
+      }
       throw error;
     }
   }
