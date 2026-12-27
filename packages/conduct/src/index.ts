@@ -194,3 +194,11 @@ export type {
 
 export { ObligationMonitor, obligationPlanRef, obligationRef } from "./obligations.js";
 export type { Obligation, ObligationEvidence, ObligationFinding, ObligationHost, ObligationPlan } from "./obligations.js";
+
+export { exportPortableReview, portableReviewDigest, portableReviewRef, reviewSourceRef, verifyPortableReview } from "./portable-review.js";
+export type {
+  PortableReview, ReviewKey, ReviewProof, ReviewRole, ReviewSource, ReviewStatement, ReviewTrust, ReviewVerdict,
+} from "./portable-review.js";
+
+export { accessPlanRef, assessTemporaryAccess } from "./temporary-access.js";
+export type { AccessFinding, AccessPlan, AccessReading } from "./temporary-access.js";
