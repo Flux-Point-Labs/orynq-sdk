@@ -11,10 +11,12 @@ An issuer, dispatcher and observer can attest to the same account of a task. A r
 5. A first edition has number 1 and a null previous reference. A correction increments the edition, links the previous statement reference, and needs fresh signatures. Supply the independently verified predecessor as `prior: { edition, ref }` in the trust record. Missing or inconsistent predecessor evidence fails verification. Preserve the old document and the old trust record for historical review. The check covers one link. To audit a full history, repeat at each edition with the corresponding historical pins.
 
 ```ts
-import { verifyPortableReview, type ReviewTrust, type ReviewSource } from "@fluxpointstudios/orynq-sdk-conduct";
+import { exportPortableReview, verifyPortableReview, type ReviewTrust, type ReviewSource } from "@fluxpointstudios/orynq-sdk-conduct";
 
 function inspect(json: string, trust: ReviewTrust, local?: ReviewSource) {
-  const report = verifyPortableReview(JSON.parse(json), trust, local);
+  const bundle = JSON.parse(json);
+  if (exportPortableReview(bundle) !== json) throw new Error("Expected the exact exported JSON");
+  const report = verifyPortableReview(bundle, trust, local);
   if (!report.verified) throw new Error("Unable to authenticate this edition");
   return { claims: report.statement, sourceComparison: report.source };
 }
