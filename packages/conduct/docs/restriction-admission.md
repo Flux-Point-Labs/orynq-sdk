@@ -34,7 +34,7 @@ Sign the bytes returned by `restrictionAuthorityDigest(ruleId, source)` with the
 
 ## Integrate the host
 
-Construct `new RestrictionAdmission(host)` with the existing restriction guard configuration plus the plan, trusted `planRef` and callbacks below. See the [executable fixture](../tests/restriction-admission.test.ts) for a complete in-memory example.
+Construct `new RestrictionAdmission(host)` with the existing restriction guard configuration plus the plan, trusted `planRef` and callbacks below. See the [executable fixture](https://github.com/Flux-Point-Labs/orynq-sdk/blob/0170af338da90d5c51310743ada8bc3a8a332170/packages/conduct/tests/restriction-admission.test.ts) for a complete in-memory example.
 
 - `readInventory(mode)` supplies a revision digest, `coverage` and all effective `{ id, bytes }` entries from the selected version. Return `null` or partial coverage for unavailable or incomplete observations. The host must independently establish completeness. Missing, extra and duplicate entries cannot pass.
 - `readAuthority(id, mode)` reads the required source for the slot from a separate trusted register. Return `null` **only** if the register explicitly expects neutral content. Throw if unavailable. Keep staged and effective requirements separate. Change active requirements together with the installed version. A proposal cannot remove a requirement.
