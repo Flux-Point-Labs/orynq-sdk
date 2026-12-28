@@ -1,5 +1,16 @@
 # @fluxpointstudios/orynq-sdk-conduct
 
+## 0.4.0
+
+### Minor Changes
+
+- c9894c0: Check delegated authority, cancellation, field scope and shared use limits through a trusted host before releasing model inputs.
+- fef2ee2: Reconcile a scoped destination inventory with pinned dispatches and report separate coverage and stage findings.
+- dcadd1e: Add a private exact disclosure reference and an in-memory simulator that checks the rendered request, approval, facts, restrictions and mandate together.
+- acf03bc: Report missing obligations, independently confirmed outcomes and current holds against an owner-pinned roster.
+- b1f41ef: Add an optional SQLite operation journal for shared reservations and recovery after interrupted submissions.
+- cd5950b: Export signed, versioned findings for independent offline review and assess time-limited staging memberships from separate observations.
+
 ## 0.3.0
 
 ### Minor Changes
