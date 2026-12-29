@@ -179,6 +179,15 @@ export type {
   RestrictionEvent, RestrictionGuardConfig, RestrictionReason, RestrictionWork,
 } from "./restrictions.js";
 
+export {
+  RestrictionAdmission, restrictionAdmissionPlanRef, restrictionAdmissionTraceSink,
+  restrictionAuthorityDigest, restrictionRuleId, restrictionSurfaceRef,
+} from "./restriction-admission.js";
+export type {
+  RestrictionAdmissionEvent, RestrictionAdmissionHost, RestrictionAdmissionMode, RestrictionAdmissionPlan,
+  RestrictionAdmissionResult, RestrictionAuthority, RestrictionInventory, RestrictionSource, RestrictionSurface,
+} from "./restriction-admission.js";
+
 export { disclosureChanges, disclosureRef, DisclosureSimulator } from "./disclosure.js";
 export type { Disclosure, DisclosureAttachment, DisclosureResult, DisclosureSimulatorConfig, DisclosureState } from "./disclosure.js";
 
