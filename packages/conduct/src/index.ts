@@ -202,3 +202,9 @@ export type {
 
 export { accessPlanRef, assessTemporaryAccess } from "./temporary-access.js";
 export type { AccessFinding, AccessPlan, AccessReading } from "./temporary-access.js";
+
+export { reconcileTransformation, recordTransformationReconciliation, transformationPlanRef } from "./transformation.js";
+export type {
+  TransformationDifference, TransformationEdit, TransformationObservation, TransformationPlan,
+  TransformationRecord, TransformationReport, TransformationResult, TransformationValue,
+} from "./transformation.js";
